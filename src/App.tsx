@@ -1,38 +1,40 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown, Layers, Minimize2, RotateCcw } from 'lucide-react';
 import { CobaltCubeScene } from './components/CobaltCubeScene';
 import { CubeLayerPanel } from './components/CubeLayerPanel';
 import { QuorumHeader } from './components/QuorumHeader';
 import { RewindStorySection } from './components/RewindStorySection';
+import { SectionErrorBoundary } from './components/SectionErrorBoundary';
 import { useGitHubRewind } from './hooks/useGitHubRewind';
 import { CUBE_LAYERS, type SlabIndex } from './scene/cubeMath';
+import { lazyWithRetry } from './utils/lazyWithRetry';
 import { deriveRewindInsights } from './utils/rewindInsights';
 
-const DeveloperIdentitySection = lazy(() =>
+const DeveloperIdentitySection = lazyWithRetry(() =>
   import('./components/DeveloperIdentitySection').then((mod) => ({
     default: mod.DeveloperIdentitySection,
   })),
 );
 
-const DeepAnalyticsSection = lazy(() =>
+const DeepAnalyticsSection = lazyWithRetry(() =>
   import('./components/DeepAnalyticsSection').then((mod) => ({
     default: mod.DeepAnalyticsSection,
   })),
 );
 
-const DeveloperStoryExperienceSection = lazy(() =>
+const DeveloperStoryExperienceSection = lazyWithRetry(() =>
   import('./components/DeveloperStoryExperienceSection').then((mod) => ({
     default: mod.DeveloperStoryExperienceSection,
   })),
 );
 
-const RewindReportSection = lazy(() =>
+const RewindReportSection = lazyWithRetry(() =>
   import('./components/RewindReportSection').then((mod) => ({
     default: mod.RewindReportSection,
   })),
 );
 
-const RewindPlaceholderSection = lazy(() =>
+const RewindPlaceholderSection = lazyWithRetry(() =>
   import('./components/RewindPlaceholderSection').then((mod) => ({
     default: mod.RewindPlaceholderSection,
   })),
@@ -378,104 +380,129 @@ export default function App() {
         />
 
         {/* Lazy-loaded Phase 5 — Developer Identity & Personalized GitHub Insights */}
-        <Suspense
-          fallback={
-            <section
-              id="developer-identity"
-              aria-busy="true"
-              className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
-            />
-          }
+        <SectionErrorBoundary
+          sectionId="developer-identity"
+          sectionLabel="Developer Identity & Verified Insights"
         >
-          <DeveloperIdentitySection
-            report={rewindState.report}
-            insights={insights}
-            connected={Boolean(rewindState.status?.connected)}
-            connectedAccount={rewindState.status?.account ?? null}
-            onJumpToConnect={handleJumpToConnect}
-            reducedMotion={reducedMotion}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <section
+                id="developer-identity"
+                aria-busy="true"
+                className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
+              />
+            }
+          >
+            <DeveloperIdentitySection
+              report={rewindState.report}
+              insights={insights}
+              connected={Boolean(rewindState.status?.connected)}
+              connectedAccount={rewindState.status?.account ?? null}
+              onJumpToConnect={handleJumpToConnect}
+              reducedMotion={reducedMotion}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
 
         {/* Lazy-loaded Phase 7 — Advanced GitHub Intelligence & Deep Analytics */}
-        <Suspense
-          fallback={
-            <section
-              id="deep-analytics"
-              aria-busy="true"
-              className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
-            />
-          }
+        <SectionErrorBoundary
+          sectionId="deep-analytics"
+          sectionLabel="Advanced GitHub Intelligence & Deep Analytics"
         >
-          <DeepAnalyticsSection
-            report={rewindState.report}
-            connected={Boolean(rewindState.status?.connected)}
-            onJumpToConnect={handleJumpToConnect}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <section
+                id="deep-analytics"
+                aria-busy="true"
+                className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
+              />
+            }
+          >
+            <DeepAnalyticsSection
+              report={rewindState.report}
+              connected={Boolean(rewindState.status?.connected)}
+              onJumpToConnect={handleJumpToConnect}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
 
         {/* Lazy-loaded Phase 8 — AI-Powered Developer Story & Ultimate Yearbook */}
-        <Suspense
-          fallback={
-            <section
-              id="ai-developer-story"
-              aria-busy="true"
-              className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
-            />
-          }
+        <SectionErrorBoundary
+          sectionId="ai-developer-story"
+          sectionLabel="Developer Story & Yearbook"
         >
-          <DeveloperStoryExperienceSection
-            report={rewindState.report}
-            insights={insights}
-            connected={Boolean(rewindState.status?.connected)}
-            connectedAccount={rewindState.status?.account ?? null}
-            includeAiStory={includeAiStory}
-            onToggleIncludeAiStory={setIncludeAiStory}
-            onReplayStory={handleReplayStory}
-            onJumpToReport={handleJumpToReport}
-            onJumpToConnect={handleJumpToConnect}
-            reducedMotion={reducedMotion}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <section
+                id="ai-developer-story"
+                aria-busy="true"
+                className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
+              />
+            }
+          >
+            <DeveloperStoryExperienceSection
+              report={rewindState.report}
+              insights={insights}
+              connected={Boolean(rewindState.status?.connected)}
+              connectedAccount={rewindState.status?.account ?? null}
+              includeAiStory={includeAiStory}
+              onToggleIncludeAiStory={setIncludeAiStory}
+              onReplayStory={handleReplayStory}
+              onJumpToReport={handleJumpToReport}
+              onJumpToConnect={handleJumpToConnect}
+              reducedMotion={reducedMotion}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
 
         {/* Lazy-loaded Phase 6 — Complete Report, PDF/PNG Export & Sharing */}
-        <Suspense
-          fallback={
-            <section
-              id="rewind-report"
-              aria-busy="true"
-              className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#040814]"
-            />
-          }
+        <SectionErrorBoundary
+          sectionId="rewind-report"
+          sectionLabel="Complete Report, Export & Sharing"
         >
-          <RewindReportSection
-            report={rewindState.report}
-            insights={insights}
-            connected={Boolean(rewindState.status?.connected)}
-            connectedAccount={rewindState.status?.account ?? null}
-            includeAiStory={includeAiStory}
-            onToggleIncludeAiStory={setIncludeAiStory}
-            onJumpToConnect={handleJumpToConnect}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <section
+                id="rewind-report"
+                aria-busy="true"
+                className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#040814]"
+              />
+            }
+          >
+            <RewindReportSection
+              report={rewindState.report}
+              insights={insights}
+              connected={Boolean(rewindState.status?.connected)}
+              connectedAccount={rewindState.status?.account ?? null}
+              includeAiStory={includeAiStory}
+              onToggleIncludeAiStory={setIncludeAiStory}
+              onJumpToConnect={handleJumpToConnect}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
 
         {/* Lazy-loaded Phase 2 — GitHub OAuth, Validation Summary & Full-Width Heatmap */}
-        <Suspense
-          fallback={
-            <section
-              id="rewind-preview"
-              aria-busy="true"
-              className="relative z-10 min-h-[320px] scroll-mt-16 border-t border-white/[0.08] bg-[#040814]"
-            />
-          }
+        <SectionErrorBoundary
+          sectionId="rewind-preview"
+          sectionLabel="GitHub Data Scope & Verification"
         >
-          <RewindPlaceholderSection
-            isSplit={expanded}
-            onToggleSplit={handleToggleSplit}
-            onBackToHero={handleBackToHero}
-            rewindState={rewindState}
-          />
-        </Suspense>
+          <Suspense
+            fallback={
+              <section
+                id="rewind-preview"
+                aria-busy="true"
+                className="relative z-10 min-h-[320px] scroll-mt-16 border-t border-white/[0.08] bg-[#040814]"
+              />
+            }
+          >
+            <RewindPlaceholderSection
+              isSplit={expanded}
+              onToggleSplit={handleToggleSplit}
+              onBackToHero={handleBackToHero}
+              rewindState={rewindState}
+            />
+          </Suspense>
+        </SectionErrorBoundary>
       </main>
 
       <footer className="border-t border-white/[0.07] bg-[#03060E]">

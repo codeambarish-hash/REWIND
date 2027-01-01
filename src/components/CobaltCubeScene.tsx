@@ -279,7 +279,9 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
     const sharedHitMat = new THREE.MeshBasicMaterial({ visible: false });
 
     // Subtle horizontal optical datum planes appearing softly under each separated slab
-    const slabHaloGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(3.08, 0.024, 3.08));
+    const slabHaloBaseGeo = new THREE.BoxGeometry(3.08, 0.024, 3.08);
+    const slabHaloGeo = new THREE.EdgesGeometry(slabHaloBaseGeo);
+    slabHaloBaseGeo.dispose();
     const slabHaloMats = [0, 1, 2].map(
       () =>
         new THREE.LineBasicMaterial({

@@ -33,6 +33,13 @@ const MAX_REST_PAGES = 10;
 const MAX_SEARCH_PAGES = 10; // GitHub Search API caps at 1,000 results (10 * 100)
 const REQUEST_TIMEOUT_MS = 12_000;
 
+export class GitHubAuthExpiredError extends Error {
+  constructor(message = 'Your GitHub session expired or was revoked. Please reconnect GitHub.') {
+    super(message);
+    this.name = 'GitHubAuthExpiredError';
+  }
+}
+
 class GitHubApiError extends Error {
   status: number;
   isRateLimit: boolean;
@@ -143,11 +150,24 @@ function updateRateLimitFromHeaders(
   summarizeRateLimit(target);
 }
 
+const TRANSIENT_HTTP_STATUSES = new Set([502, 503, 504]);
+
+function isTransientRetryable(method: string, status?: number, isRateLimit?: boolean): boolean {
+  if (method !== 'GET' || isRateLimit) return false;
+  if (status === undefined) return true;
+  return TRANSIENT_HTTP_STATUSES.has(status);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function fetchGitHubJson<T>(
   url: string,
   accessToken: string,
   rateLimit: RateLimitInfo,
   init?: RequestInit,
+  maxRetries = 1,
 ): Promise<{ data: T; headers: Headers }> {
   // Enforce strict API origin allowlist
   const parsed = new URL(url);
@@ -155,61 +175,75 @@ async function fetchGitHubJson<T>(
     throw new GitHubApiError('Refused outbound request to unexpected host.', 400);
   }
 
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const method = (init?.method || 'GET').toUpperCase();
 
-  try {
-    const response = await fetch(parsed.toString(), {
-      ...init,
-      headers: {
-        ...createHeaders(accessToken),
-        ...(init?.headers ?? {}),
-      },
-      signal: controller.signal,
-    });
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-    const remaining = response.headers.get('x-ratelimit-remaining');
-    const retryAfter = response.headers.get('retry-after');
-    let isRateLimited =
-      response.status === 429 ||
-      (response.status === 403 && (remaining === '0' || Boolean(retryAfter)));
+    try {
+      const response = await fetch(parsed.toString(), {
+        ...init,
+        headers: {
+          ...createHeaders(accessToken),
+          ...(init?.headers ?? {}),
+        },
+        signal: controller.signal,
+      });
 
-    updateRateLimitFromHeaders(rateLimit, parsed, response.headers, isRateLimited);
+      const remaining = response.headers.get('x-ratelimit-remaining');
+      const retryAfter = response.headers.get('retry-after');
+      let isRateLimited =
+        response.status === 429 ||
+        (response.status === 403 && (remaining === '0' || Boolean(retryAfter)));
 
-    if (!response.ok) {
-      let detail = `GitHub API returned HTTP ${response.status}`;
-      try {
-        const errBody = (await response.json()) as { message?: string };
-        if (errBody?.message) detail = errBody.message;
-      } catch {
-        // Keep status message
+      updateRateLimitFromHeaders(rateLimit, parsed, response.headers, isRateLimited);
+
+      if (!response.ok) {
+        let detail = `GitHub API returned HTTP ${response.status}`;
+        try {
+          const errBody = (await response.json()) as { message?: string };
+          if (errBody?.message) detail = errBody.message;
+        } catch {
+          // Keep status message
+        }
+        if (
+          !isRateLimited &&
+          response.status === 403 &&
+          /secondary rate limit|rate limit exceeded/i.test(detail)
+        ) {
+          isRateLimited = true;
+          updateRateLimitFromHeaders(rateLimit, parsed, response.headers, true);
+        }
+        if (isRateLimited) {
+          rateLimit.rateLimited = true;
+          throw new GitHubApiError(`GitHub API rate limit reached: ${detail}`, response.status, true);
+        }
+        if (attempt < maxRetries && isTransientRetryable(method, response.status, false)) {
+          await sleep(250 + Math.floor(Math.random() * 250));
+          continue;
+        }
+        throw new GitHubApiError(detail, response.status, false);
       }
-      if (
-        !isRateLimited &&
-        response.status === 403 &&
-        /secondary rate limit|rate limit exceeded/i.test(detail)
-      ) {
-        isRateLimited = true;
-        updateRateLimitFromHeaders(rateLimit, parsed, response.headers, true);
+
+      const data = (await response.json()) as T;
+      return { data, headers: response.headers };
+    } catch (err) {
+      if (err instanceof GitHubApiError) throw err;
+      if (err instanceof Error && err.name === 'AbortError') {
+        throw new GitHubApiError('GitHub API request timed out.', 504, false);
       }
-      if (isRateLimited) {
-        rateLimit.rateLimited = true;
-        throw new GitHubApiError(`GitHub API rate limit reached: ${detail}`, response.status, true);
+      if (attempt < maxRetries && isTransientRetryable(method)) {
+        await sleep(250 + Math.floor(Math.random() * 250));
+        continue;
       }
-      throw new GitHubApiError(detail, response.status, false);
+      throw new GitHubApiError('Failed to reach GitHub API.', 500, false);
+    } finally {
+      clearTimeout(timer);
     }
-
-    const data = (await response.json()) as T;
-    return { data, headers: response.headers };
-  } catch (err) {
-    if (err instanceof GitHubApiError) throw err;
-    if (err instanceof Error && err.name === 'AbortError') {
-      throw new GitHubApiError('GitHub API request timed out.', 504, false);
-    }
-    throw new GitHubApiError('Failed to reach GitHub API.', 500, false);
-  } finally {
-    clearTimeout(timer);
   }
+
+  throw new GitHubApiError('Failed to reach GitHub API.', 500, false);
 }
 
 interface RawGitHubUserPayload {
@@ -601,6 +635,9 @@ export async function collectGitHub2026Activity(params: {
       };
     }
   } catch (err) {
+    if (err instanceof GitHubApiError && err.status === 401) {
+      throw new GitHubAuthExpiredError();
+    }
     const msg = err instanceof Error ? err.message : 'GraphQL contributions request failed.';
     errors.push(msg);
     commitsMetric = unavailableMetric('GitHub GraphQL contributionsCollection', msg);
@@ -819,8 +856,13 @@ export async function collectGitHub2026Activity(params: {
   // 4c. Bounded repository language byte breakdown for up to 12 public 2026 repos
   const MAX_LANG_REPOS = 12;
   const public2026Repos = normRepos.items.filter((r) => !r.isPrivate && r.fullName.includes('/'));
-  const coreRemaining = rateLimit.byResource?.['core']?.remaining;
-  if (public2026Repos.length > 0 && (coreRemaining === undefined || coreRemaining === null || coreRemaining > 30)) {
+  const coreBucket = rateLimit.byResource?.['core'];
+  const coreRemaining = coreBucket?.remaining;
+  if (
+    public2026Repos.length > 0 &&
+    !coreBucket?.rateLimited &&
+    (coreRemaining === undefined || coreRemaining === null || coreRemaining > 30)
+  ) {
     const langTargets = public2026Repos.slice(0, MAX_LANG_REPOS);
     await Promise.all(
       langTargets.map(async (repo) => {

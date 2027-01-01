@@ -14,8 +14,17 @@ import {
   normalizePublicEvents,
   normalizePullRequests,
   normalizeRepositoriesCreatedIn2026,
+  sanitizeWebUrl,
 } from './githubNormalizer.ts';
-import { consumeOAuthState, createOAuthState } from './oauthHelpers.ts';
+import {
+  checkRateLimit,
+  consumeOAuthState,
+  createOAuthState,
+  isAllowedRequestOrigin,
+  isValidTokenFormat,
+  renderOAuthCallbackHtml,
+  sanitizeOAuthErrorMessage,
+} from './oauthHelpers.ts';
 import { buildHeatmapWeeks2026, resolveIntensity } from '../src/utils/heatmapMath.ts';
 
 test('dateUtils enforces inclusive UTC 2026 reporting boundaries', () => {
@@ -510,4 +519,57 @@ test('buildHeatmapWeeks2026 generates 53 UTC week columns and ignores non-2026 d
   assert.equal(resolveIntensity(12, null, 12), 4);
 });
 
+test('sanitizeWebUrl blocks unsafe schemes and preserves valid GitHub URLs', () => {
+  assert.equal(
+    sanitizeWebUrl('https://github.com/codeambarish-hash/rewind-2026'),
+    'https://github.com/codeambarish-hash/rewind-2026',
+  );
+  assert.equal(sanitizeWebUrl('http://example.com/repo'), 'http://example.com/repo');
+  assert.equal(sanitizeWebUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeWebUrl('data:text/html,<script>alert(1)</script>'), '');
+  assert.equal(sanitizeWebUrl('not-a-url'), '');
+  assert.equal(sanitizeWebUrl(null), '');
+});
 
+test('OAuth security helpers enforce token format, error sanitization, rate limiting, origin checks, and safe HTML escaping', () => {
+  const { state, nonce } = createOAuthState();
+  assert.equal(isValidTokenFormat(state), true);
+  assert.equal(isValidTokenFormat(nonce), true);
+  assert.equal(isValidTokenFormat('short'), false);
+  assert.equal(isValidTokenFormat('Z'.repeat(64)), false);
+  assert.equal(consumeOAuthState('invalid', nonce), false);
+  assert.equal(consumeOAuthState(state, nonce), true);
+  // Single-use replay rejected
+  assert.equal(consumeOAuthState(state, nonce), false);
+
+  const sanitized = sanitizeOAuthErrorMessage('Bad\n\r\terror\u0000' + 'x'.repeat(250));
+  assert.equal(/[\u0000-\u001F\u007F]/.test(sanitized), false);
+  assert.ok(sanitized.length <= 180);
+
+  const html = renderOAuthCallbackHtml(false, '</script><script>alert(1)</script>');
+  assert.equal(html.includes('</script><script>'), false);
+  assert.ok(html.includes('\\u003c/script\\u003e'));
+
+  const prevAppUrl = process.env['APP_URL'];
+  process.env['APP_URL'] = 'https://rewind.example.com';
+  try {
+    assert.equal(isAllowedRequestOrigin('https://rewind.example.com'), true);
+    assert.equal(isAllowedRequestOrigin('https://evil.example.com'), false);
+    assert.equal(isAllowedRequestOrigin(undefined), false);
+  } finally {
+    if (prevAppUrl === undefined) {
+      delete process.env['APP_URL'];
+    } else {
+      process.env['APP_URL'] = prevAppUrl;
+    }
+  }
+
+  const rlKey = `unit-test-rl-${Date.now()}`;
+  const r1 = checkRateLimit(rlKey, 2, 10_000);
+  const r2 = checkRateLimit(rlKey, 2, 10_000);
+  const r3 = checkRateLimit(rlKey, 2, 10_000);
+  assert.equal(r1.allowed, true);
+  assert.equal(r2.allowed, true);
+  assert.equal(r3.allowed, false);
+  assert.ok(r3.retryAfterSeconds >= 1);
+});

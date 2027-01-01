@@ -124,6 +124,25 @@ export interface NormalizationResult<T> {
   missingFieldRecords: number;
 }
 
+/**
+ * Ensures external URLs stored in normalized records strictly use http(s): schemes.
+ * Returns empty string for malformed or unsafe schemes (e.g. javascript:, data:).
+ */
+export function sanitizeWebUrl(raw: string | null | undefined): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
 export function normalizePullRequests(
   rawItems: RawSearchIssueItem[],
   ownerUsername: string,
@@ -171,7 +190,7 @@ export function normalizePullRequests(
       repoFullName,
       authorLogin: authorLogin || 'unknown',
       title: (item.title || '').trim() || 'Untitled pull request',
-      url: item.html_url || '',
+      url: sanitizeWebUrl(item.html_url),
       createdAt: item.created_at ?? null,
       mergedAt: item.pull_request?.merged_at ?? null,
       closedAt: item.closed_at ?? null,
@@ -236,7 +255,7 @@ export function normalizeIssues(
       repoFullName,
       authorLogin: authorLogin || 'unknown',
       title: (item.title || '').trim() || 'Untitled issue',
-      url: item.html_url || '',
+      url: sanitizeWebUrl(item.html_url),
       createdAt: item.created_at ?? null,
       closedAt: item.closed_at ?? null,
       isOwnerAuthored,
@@ -284,7 +303,7 @@ export function normalizeRepositoriesCreatedIn2026(
       id: String(repo.id ?? repo.full_name ?? `${repo.name || 'unknown'}:${repo.created_at}`),
       name: repo.name || 'unknown',
       fullName: repo.full_name || repo.name || 'unknown',
-      url: repo.html_url || '',
+      url: sanitizeWebUrl(repo.html_url),
       createdAt: repo.created_at,
       pushedAt: repo.pushed_at ?? null,
       primaryLanguage: repo.language ?? null,

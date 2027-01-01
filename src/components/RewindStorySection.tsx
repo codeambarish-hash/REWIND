@@ -1,6 +1,5 @@
 import {
   Suspense,
-  lazy,
   memo,
   useCallback,
   useEffect,
@@ -10,11 +9,13 @@ import {
 } from 'react';
 import type { GitHubAccountInfo, GitHubActivityReport } from '../../server/githubTypes';
 import type { SlabIndex } from '../scene/cubeMath';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   deriveCodingPersonality,
   deriveRewindInsights,
   type RewindInsights,
 } from '../utils/rewindInsights';
+import { SectionErrorBoundary } from './SectionErrorBoundary';
 import { STORY_CHAPTERS, TOTAL_STORY_CHAPTERS } from './story/storyChapters';
 import { StoryNavRail } from './story/StoryNavRail';
 import { StoryScenesA } from './story/StoryScenesA';
@@ -24,7 +25,7 @@ const loadScenesB = () =>
     default: mod.StoryScenesB,
   }));
 
-const StoryScenesB = lazy(loadScenesB);
+const StoryScenesB = lazyWithRetry(loadScenesB);
 
 interface RewindStorySectionProps {
   report: GitHubActivityReport | null;
@@ -331,31 +332,36 @@ export const RewindStorySection = memo(function RewindStorySection({
       />
 
       {/* Scenes 05–08 — lazy-loaded for optimal initial load performance */}
-      <Suspense
-        fallback={
-          <div
-            aria-busy="true"
-            className="flex min-h-[420px] items-center justify-center border-t border-white/[0.07] bg-[#040915] px-5 text-xs text-[#7F94B8]"
-          >
-            Loading remaining chapters…
-          </div>
-        }
+      <SectionErrorBoundary
+        sectionId="rewind-story-chapters-b"
+        sectionLabel="Cinematic Story Chapters 05–08"
       >
-        <StoryScenesB
-          report={report}
-          insights={insights}
-          personality={personality}
-          connected={connected}
-          connectedAccount={connectedAccount}
-          activeScene={activeScene}
-          revealedScenes={revealedScenes}
-          onFocusLayer={onFocusLayer}
-          onJumpToConnect={onJumpToConnect}
-          onReplay={handleReplay}
-          onBackToHero={onBackToHero}
-          reducedMotion={reducedMotion}
-        />
-      </Suspense>
+        <Suspense
+          fallback={
+            <div
+              aria-busy="true"
+              className="flex min-h-[420px] items-center justify-center border-t border-white/[0.07] bg-[#040915] px-5 text-xs text-[#7F94B8]"
+            >
+              Loading remaining chapters…
+            </div>
+          }
+        >
+          <StoryScenesB
+            report={report}
+            insights={insights}
+            personality={personality}
+            connected={connected}
+            connectedAccount={connectedAccount}
+            activeScene={activeScene}
+            revealedScenes={revealedScenes}
+            onFocusLayer={onFocusLayer}
+            onJumpToConnect={onJumpToConnect}
+            onReplay={handleReplay}
+            onBackToHero={onBackToHero}
+            reducedMotion={reducedMotion}
+          />
+        </Suspense>
+      </SectionErrorBoundary>
     </section>
   );
 });

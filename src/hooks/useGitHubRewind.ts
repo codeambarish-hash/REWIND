@@ -155,18 +155,27 @@ export function useGitHubRewind(enabled = true): GitHubRewindState {
     }
   }, [refreshStatus]);
 
+  const collectingRef = useRef(false);
+
   const handleCollect = useCallback(async () => {
+    if (collectingRef.current) return;
+    collectingRef.current = true;
     setError(null);
     setCollecting(true);
     try {
       const nextReport = await collect2026Activity(status?.targetUsername);
       setReport(nextReport);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to collect 2026 activity.');
+      const message = err instanceof Error ? err.message : 'Failed to collect 2026 activity.';
+      if (/expired|revoked|not connected/i.test(message)) {
+        await refreshStatus();
+      }
+      setError(message);
     } finally {
+      collectingRef.current = false;
       setCollecting(false);
     }
-  }, [status?.targetUsername]);
+  }, [refreshStatus, status?.targetUsername]);
 
   return {
     status,

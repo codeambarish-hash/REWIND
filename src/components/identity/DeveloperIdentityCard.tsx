@@ -34,6 +34,9 @@ function getSafeBlogHref(blog: string | null | undefined): string | null {
   if (!blog) return null;
   const trimmed = blog.trim();
   if (!trimmed) return null;
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+    return null;
+  }
   try {
     const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     const parsed = new URL(withScheme);

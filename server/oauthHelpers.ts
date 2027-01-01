@@ -1,31 +1,43 @@
 import crypto from 'node:crypto';
 import type { GitHubAccountInfo, GitHubActivityReport } from './githubTypes.ts';
+import {
+  SESSION_TTL_SECONDS,
+  STATE_TTL_SECONDS,
+  isValidTokenFormat,
+  sha256Hex,
+  type PendingStateEntry,
+  type StoredSessionEntry,
+} from './sessionStore.ts';
 
-const STATE_TTL_MS = 10 * 60 * 1000; // 10 minutes
+export { isValidTokenFormat, sha256Hex };
+
+const STATE_TTL_MS = STATE_TTL_SECONDS * 1000;
 const MAX_PENDING_STATES = 1000;
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 days
+const SESSION_TTL_MS = SESSION_TTL_SECONDS * 1000;
 const MAX_SESSIONS = 2000;
+const MAX_RATE_LIMIT_BUCKETS = 5000;
 
-interface PendingStateEntry {
-  nonceHash: string;
-  expiresAt: number;
+interface RateLimitWindowEntry {
+  count: number;
+  resetAt: number;
 }
 
-export interface OAuthSessionEntry {
-  accessToken: string;
-  grantedScope: string;
-  user: GitHubAccountInfo;
-  expiresAt: number;
-  lastActivityReport: GitHubActivityReport | null;
-}
+export type OAuthSessionEntry = StoredSessionEntry;
 
 const globalStore = globalThis as typeof globalThis & {
   __ghRewindPendingStates?: Map<string, PendingStateEntry>;
   __ghRewindSessions?: Map<string, OAuthSessionEntry>;
+  __ghRewindRateLimits?: Map<string, RateLimitWindowEntry>;
+  __ghRewindInFlightCollections?: Map<string, Promise<GitHubActivityReport>>;
 };
 
 const pendingStates = (globalStore.__ghRewindPendingStates ??= new Map<string, PendingStateEntry>());
 const sessions = (globalStore.__ghRewindSessions ??= new Map<string, OAuthSessionEntry>());
+const rateLimitBuckets = (globalStore.__ghRewindRateLimits ??= new Map<string, RateLimitWindowEntry>());
+const inFlightCollections = (globalStore.__ghRewindInFlightCollections ??= new Map<
+  string,
+  Promise<GitHubActivityReport>
+>());
 
 export const STATE_COOKIE_NAME = 'oauth_state_nonce';
 export const SESSION_COOKIE_NAME = 'oauth_session';
@@ -34,6 +46,106 @@ export const DEFAULT_TARGET_USERNAME = 'codeambarish-hash';
 export const GITHUB_MIN_SCOPE = 'read:user';
 
 const GITHUB_USERNAME_PATTERN = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?$/;
+
+export function sanitizeOAuthErrorMessage(raw: string | undefined): string {
+  if (typeof raw !== 'string') return 'Authentication failed.';
+  const cleaned = raw.replace(/[\u0000-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return 'Authentication failed.';
+  return cleaned.length > 180 ? `${cleaned.slice(0, 177)}...` : cleaned;
+}
+
+export function generateSecureHexToken(): string {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+export function createOAuthStateEntry(): {
+  state: string;
+  nonce: string;
+  entry: PendingStateEntry;
+} {
+  const state = generateSecureHexToken();
+  const nonce = generateSecureHexToken();
+  return {
+    state,
+    nonce,
+    entry: {
+      nonceHash: sha256Hex(nonce),
+      expiresAt: Date.now() + STATE_TTL_MS,
+    },
+  };
+}
+
+export function verifyOAuthNonceHash(
+  entry: PendingStateEntry | null,
+  cookieNonce: string | undefined,
+): boolean {
+  if (!entry || !isValidTokenFormat(cookieNonce)) return false;
+  if (entry.expiresAt <= Date.now()) return false;
+  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
+  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
+  return (
+    expectedBuf.length === actualBuf.length &&
+    crypto.timingSafeEqual(expectedBuf, actualBuf)
+  );
+}
+
+export function checkRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number,
+): { allowed: boolean; retryAfterSeconds: number; remaining: number } {
+  const now = Date.now();
+  if (rateLimitBuckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+    for (const [k, entry] of rateLimitBuckets.entries()) {
+      if (entry.resetAt <= now) rateLimitBuckets.delete(k);
+    }
+    while (rateLimitBuckets.size >= MAX_RATE_LIMIT_BUCKETS) {
+      const oldestKey = rateLimitBuckets.keys().next().value;
+      if (!oldestKey) break;
+      rateLimitBuckets.delete(oldestKey);
+    }
+  }
+
+  const existing = rateLimitBuckets.get(key);
+  if (!existing || existing.resetAt <= now) {
+    rateLimitBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return {
+      allowed: true,
+      retryAfterSeconds: Math.ceil(windowMs / 1000),
+      remaining: Math.max(0, maxRequests - 1),
+    };
+  }
+
+  if (existing.count >= maxRequests) {
+    return {
+      allowed: false,
+      retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+      remaining: 0,
+    };
+  }
+
+  existing.count += 1;
+  return {
+    allowed: true,
+    retryAfterSeconds: Math.max(1, Math.ceil((existing.resetAt - now) / 1000)),
+    remaining: Math.max(0, maxRequests - existing.count),
+  };
+}
+
+export function getInFlightCollection(sessionId: string): Promise<GitHubActivityReport> | null {
+  return inFlightCollections.get(sessionId) ?? null;
+}
+
+export function setInFlightCollection(
+  sessionId: string,
+  promise: Promise<GitHubActivityReport>,
+): void {
+  inFlightCollections.set(sessionId, promise);
+}
+
+export function clearInFlightCollection(sessionId: string): void {
+  inFlightCollections.delete(sessionId);
+}
 
 export function getTargetUsername(): string {
   const raw = (process.env['GITHUB_TARGET_USERNAME'] || DEFAULT_TARGET_USERNAME).trim();
@@ -86,10 +198,6 @@ export function getOAuthConfigStatus(): { configured: boolean; missingVars: stri
   };
 }
 
-function sha256Hex(value: string): string {
-  return crypto.createHash('sha256').update(value, 'utf8').digest('hex');
-}
-
 export function createOAuthState(): { state: string; nonce: string } {
   const now = Date.now();
   for (const [key, entry] of pendingStates.entries()) {
@@ -101,12 +209,8 @@ export function createOAuthState(): { state: string; nonce: string } {
     pendingStates.delete(oldestKey);
   }
 
-  const state = crypto.randomBytes(32).toString('hex');
-  const nonce = crypto.randomBytes(32).toString('hex');
-  pendingStates.set(state, {
-    nonceHash: sha256Hex(nonce),
-    expiresAt: now + STATE_TTL_MS,
-  });
+  const { state, nonce, entry } = createOAuthStateEntry();
+  pendingStates.set(state, entry);
   return { state, nonce };
 }
 
@@ -114,18 +218,11 @@ export function consumeOAuthState(
   incomingState: string | undefined,
   cookieNonce: string | undefined,
 ): boolean {
-  if (!incomingState || !cookieNonce) return false;
+  if (!isValidTokenFormat(incomingState)) return false;
   const entry = pendingStates.get(incomingState);
   if (!entry) return false;
-  pendingStates.delete(incomingState); // Single-use CSRF defense
-  if (entry.expiresAt <= Date.now()) return false;
-
-  const expectedBuf = Buffer.from(entry.nonceHash, 'utf8');
-  const actualBuf = Buffer.from(sha256Hex(cookieNonce), 'utf8');
-  return (
-    expectedBuf.length === actualBuf.length &&
-    crypto.timingSafeEqual(expectedBuf, actualBuf)
-  );
+  pendingStates.delete(incomingState); // Single-use CSRF defense (always consume on attempt)
+  return verifyOAuthNonceHash(entry, cookieNonce);
 }
 
 export function createSession(params: {
@@ -143,7 +240,7 @@ export function createSession(params: {
     sessions.delete(oldestKey);
   }
 
-  const sessionId = crypto.randomBytes(32).toString('hex');
+  const sessionId = generateSecureHexToken();
   sessions.set(sessionId, {
     accessToken: params.accessToken,
     grantedScope: params.grantedScope,
@@ -155,7 +252,7 @@ export function createSession(params: {
 }
 
 export function getSession(sessionId: string | undefined): OAuthSessionEntry | null {
-  if (!sessionId) return null;
+  if (!isValidTokenFormat(sessionId)) return null;
   const entry = sessions.get(sessionId);
   if (!entry) return null;
   if (entry.expiresAt <= Date.now()) {
@@ -176,7 +273,10 @@ export function setSessionActivityReport(
 }
 
 export function deleteSession(sessionId: string | undefined): void {
-  if (sessionId) sessions.delete(sessionId);
+  if (isValidTokenFormat(sessionId)) {
+    sessions.delete(sessionId);
+    inFlightCollections.delete(sessionId);
+  }
 }
 
 export function renderOAuthCallbackHtml(
@@ -185,8 +285,12 @@ export function renderOAuthCallbackHtml(
 ): string {
   const payload = success
     ? { type: 'OAUTH_AUTH_SUCCESS' }
-    : { type: 'OAUTH_AUTH_ERROR', error: errorMessage || 'Authentication failed' };
-  const safeJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+    : { type: 'OAUTH_AUTH_ERROR', error: sanitizeOAuthErrorMessage(errorMessage) };
+  const safeJson = JSON.stringify(payload)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
   const heading = success ? 'GitHub Connected' : 'Connection Failed';
   const statusText = success
     ? 'Authentication successful. This window will close automatically.'
