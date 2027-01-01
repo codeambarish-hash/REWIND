@@ -157,8 +157,16 @@ export function isValidGitHubUsername(value: unknown): value is string {
 }
 
 export function getAppUrl(): string {
-  const raw = process.env['APP_URL'] || 'http://localhost:3000';
-  return raw.replace(/\/+$/, '');
+  const raw = (process.env['APP_URL'] || '').trim();
+  if (raw) {
+    return raw.replace(/\/+$/, '');
+  }
+  const vercelProdUrl = (process.env['VERCEL_PROJECT_PRODUCTION_URL'] || '').trim();
+  if (vercelProdUrl) {
+    const host = vercelProdUrl.replace(/^https?:\/\//i, '').replace(/\/+$/, '');
+    return `https://${host}`;
+  }
+  return 'http://localhost:3000';
 }
 
 export function getExpectedOrigin(): string {

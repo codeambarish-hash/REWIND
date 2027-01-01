@@ -33,9 +33,10 @@
     }
   ],
   "rewrites": [
+    { "source": "/api", "destination": "/api/index" },
     { "source": "/api/(.*)", "destination": "/api/index" },
     { "source": "/auth/callback", "destination": "/api/index" },
     { "source": "/auth/callback/", "destination": "/api/index" },
-    { "source": "/((?!api/|auth/|assets/|.*\\..*).*)", "destination": "/index.html" }
+    { "source": "/((?!api(?:/|$)|auth(?:/|$)|assets/|.*\\..*).*)", "destination": "/index.html" }
   ]
 }

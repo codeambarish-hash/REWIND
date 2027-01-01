@@ -7,6 +7,7 @@ import {
   STATE_COOKIE_NAME,
   createOAuthStateEntry,
   generateSecureHexToken,
+  getAppUrl,
   verifyOAuthNonceHash,
 } from './oauthHelpers.ts';
 import {
@@ -526,5 +527,39 @@ describe('createApp serverless integration tests', () => {
       });
       assert.equal(statusRes.status, 503);
     });
+  });
+
+  it('returns JSON 404 for bare /api and prefers APP_URL over VERCEL_PROJECT_PRODUCTION_URL', async () => {
+    const fake = createFakeUpstashBackend();
+    const store = new UpstashRedisSessionStore({
+      url: 'https://example-redis.upstash.io',
+      token: 'tok',
+      fetchImpl: fake.fetchImpl,
+    });
+    const app = createApp({ sessionStore: store });
+
+    await withServer(app, async (baseUrl) => {
+      const bareApi = await fetch(`${baseUrl}/api`);
+      assert.equal(bareApi.status, 404);
+      assert.match(bareApi.headers.get('content-type') || '', /application\/json/);
+      const body = (await bareApi.json()) as { error?: string };
+      assert.equal(body.error, 'API endpoint not found.');
+    });
+
+    const prevApp = process.env['APP_URL'];
+    const prevVercel = process.env['VERCEL_PROJECT_PRODUCTION_URL'];
+    try {
+      delete process.env['APP_URL'];
+      process.env['VERCEL_PROJECT_PRODUCTION_URL'] = 'github-rewind-2026.vercel.app';
+      assert.equal(getAppUrl(), 'https://github-rewind-2026.vercel.app');
+
+      process.env['APP_URL'] = 'https://rewind.custom.dev///';
+      assert.equal(getAppUrl(), 'https://rewind.custom.dev');
+    } finally {
+      if (prevApp === undefined) delete process.env['APP_URL'];
+      else process.env['APP_URL'] = prevApp;
+      if (prevVercel === undefined) delete process.env['VERCEL_PROJECT_PRODUCTION_URL'];
+      else process.env['VERCEL_PROJECT_PRODUCTION_URL'] = prevVercel;
+    }
   });
 });
