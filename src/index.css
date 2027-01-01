@@ -1,0 +1,223 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Unbounded", system-ui, sans-serif;
+  --font-sans: "Manrope", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+
+  --color-obsidian: #03060e;
+  --color-abyss: #070d1b;
+  --color-midnight: #0c162c;
+  --color-cobalt: #1d5bff;
+  --color-cobalt-bright: #4f8bff;
+  --color-cobalt-deep: #0b2466;
+  --color-ice: #cbe0ff;
+  --color-ink: #f2f6ff;
+  --color-muted: #8fa3c4;
+}
+
+@layer base {
+  html {
+    background-color: #03060e;
+    color: #f2f6ff;
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+
+  body {
+    overflow-x: clip;
+    background-color: #03060e;
+    color: #f2f6ff;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+  }
+}
+
+/* Fine film grain overlay promoted to its own compositor layer */
+.quorum-grain {
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 240 240' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  background-size: 180px 180px;
+  transform: translateZ(0);
+}
+
+/* Static deep-obsidian hero atmosphere (never repainted on pointermove) */
+.quorum-atmosphere {
+  background:
+    radial-gradient(
+      900px circle at 68% 48%,
+      rgba(29, 91, 255, 0.14),
+      rgba(7, 13, 27, 0.08) 44%,
+      transparent 75%
+    ),
+    radial-gradient(
+      760px circle at 18% 82%,
+      rgba(22, 62, 168, 0.11),
+      transparent 64%
+    ),
+    linear-gradient(180deg, #03060e 0%, #050a16 55%, #03060e 100%);
+}
+
+/* GPU-composited pointer-following radial cobalt glow (transform-only, zero background repaint) */
+.quorum-pointer-glow {
+  position: absolute;
+  left: -340px;
+  top: -340px;
+  width: 680px;
+  height: 680px;
+  border-radius: 9999px;
+  background: radial-gradient(
+    circle,
+    rgba(29, 91, 255, 0.2) 0%,
+    rgba(11, 36, 102, 0.1) 38%,
+    transparent 70%
+  );
+  transform: translate3d(var(--gx, 66vw), var(--gy, 46vh), 0);
+  will-change: transform;
+  pointer-events: none;
+}
+
+.quorum-deferred-section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 900px;
+}
+
+/* Primary Quorum CTA sheen transition */
+.quorum-cta {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(135deg, #1d5bff 0%, #1443c9 100%);
+  box-shadow:
+    0 0 0 1px rgba(139, 179, 255, 0.28) inset,
+    0 12px 32px -10px rgba(29, 91, 255, 0.55);
+  transition:
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    filter 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.quorum-cta::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    110deg,
+    transparent 20%,
+    rgba(203, 224, 255, 0.24) 48%,
+    transparent 72%
+  );
+  transform: translateX(-110%);
+  transition: transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.quorum-cta:hover {
+  transform: translateY(-1px);
+  box-shadow:
+    0 0 0 1px rgba(203, 224, 255, 0.45) inset,
+    0 16px 38px -8px rgba(29, 91, 255, 0.72);
+  filter: brightness(1.06);
+}
+
+.quorum-cta:hover::after {
+  transform: translateX(110%);
+}
+
+.quorum-cta:active {
+  transform: translateY(0px) scale(0.99);
+}
+
+/* Display optical depth */
+.quorum-headline {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  line-height: 0.94;
+  text-wrap: balance;
+}
+
+.quorum-year {
+  background: linear-gradient(180deg, #f2f6ff 0%, #6ea8ff 54%, #1d5bff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+@keyframes quorumSceneEnter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.quorum-scene-enter {
+  animation: quorumSceneEnter 420ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Phase 4 — Layered Quorum glassmorphism for cinematic documentary chapters */
+.quorum-glass-panel {
+  background: linear-gradient(
+    145deg,
+    rgba(10, 22, 48, 0.78) 0%,
+    rgba(5, 11, 24, 0.88) 100%
+  );
+  border: 1px solid rgba(155, 191, 255, 0.12);
+  box-shadow:
+    0 1px 0 0 rgba(203, 224, 255, 0.08) inset,
+    0 24px 60px -28px rgba(3, 6, 14, 0.9);
+  backdrop-filter: blur(12px);
+}
+
+.quorum-glass-card {
+  background: linear-gradient(
+    160deg,
+    rgba(12, 26, 56, 0.62) 0%,
+    rgba(6, 13, 28, 0.76) 100%
+  );
+  border: 1px solid rgba(155, 191, 255, 0.11);
+  transition:
+    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.quorum-glass-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(111, 165, 255, 0.38);
+}
+
+/* Compositor-only scroll-triggered chapter reveal (transform + opacity) */
+.quorum-chapter-reveal {
+  opacity: 0.12;
+  transform: translate3d(0, 22px, 0);
+  transition:
+    opacity 540ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 540ms cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+.quorum-chapter-reveal.is-revealed {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quorum-scene-enter,
+  .quorum-chapter-reveal {
+    animation: none;
+    transition: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .quorum-glass-card:hover {
+    transform: none;
+  }
+}

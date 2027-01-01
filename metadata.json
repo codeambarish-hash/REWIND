@@ -1,0 +1,6 @@
+{
+  "name": "GitHub Rewind 2026",
+  "description": "An immersive Quorum-inspired 3D annual storytelling foundation for codeambarish-hash covering January 1 to December 31, 2026.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
