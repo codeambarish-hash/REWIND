@@ -63,8 +63,9 @@ export const RewindPlaceholderSection = memo(function RewindPlaceholderSection({
             <p className="max-w-xl text-base leading-relaxed text-[#9BB0D1]">
               Authorize read-only access to collect, filter, and validate public 2026 activity for
               codeambarish-hash inside January 1 through December 31, 2026 (UTC). Collected data
-              powers the 3D cube layers, the eight-chapter Rewind Story, Developer Identity, and your
-              exportable Rewind Report above.
+              powers the 3D cube layers, the eight-chapter Rewind Story, Developer Identity, Deep
+              Analytics, your Developer Story &amp; Yearbook, and the exportable Rewind Report
+              above.
             </p>
           </div>
         </div>

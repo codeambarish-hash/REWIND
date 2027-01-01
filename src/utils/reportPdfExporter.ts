@@ -182,14 +182,20 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+export interface PdfExportOptions {
+  includeAiStory?: boolean;
+}
+
 /**
- * Generates a real, multi-page A4 portrait vector PDF (4 pages) using jsPDF.
- * Contains zero mock data and never exposes credentials or access tokens.
+ * Generates a real, multi-page A4 portrait vector PDF (6 pages with AI Yearbook enabled,
+ * 5 pages when disabled) using jsPDF. Contains zero mock data and never exposes credentials.
  */
 export function buildRewindPdfDocument(
   model: RewindReportModel,
   avatarDataUrl: string | null,
+  options?: PdfExportOptions,
 ): jsPDF {
+  const includeAiStory = options?.includeAiStory ?? true;
   const doc = new jsPDF({
     orientation: 'portrait',
     unit: 'mm',
@@ -197,7 +203,7 @@ export function buildRewindPdfDocument(
     compress: true,
   });
 
-  const TOTAL_PAGES = 4;
+  const TOTAL_PAGES = includeAiStory ? 6 : 5;
 
   // =========================================================================
   // PAGE 1 — Header + Section 1 (Activity Overview) + Section 2 (Heatmap)
@@ -881,8 +887,381 @@ export function buildRewindPdfDocument(
   drawPageFooter(doc, model, 3, TOTAL_PAGES);
 
   // =========================================================================
-  // PAGE 4 — Section 8 (Final Summary: YOUR 2026 IN CODE)
+  // PAGE 4 — Section 8 (Deep Analytics & Data Completeness)
   // =========================================================================
+  doc.addPage();
+  drawRunningHeader(doc, model, avatarDataUrl, 'DEEP ANALYTICS  ·  DATA COMPLETENESS');
+
+  const da = model.deepAnalytics;
+  const ds = da.contributionStats;
+  const dp = da.patterns;
+
+  drawSectionHeading(
+    doc,
+    'Section 08  ·  Deep Analytics & Pattern Intelligence',
+    'Averages, Consistency & Repository Origins',
+    34,
+    '2026 UTC full-year breakdown',
+  );
+
+  // 4-card top averages strip
+  const avgGap = 3.2;
+  const avgW = (CONTENT_W - avgGap * 3) / 4;
+  const avgY = 45;
+  const avgCards = [
+    {
+      label: 'DAILY AVERAGE',
+      value: ds.dailyAverage !== null ? `${ds.dailyAverage}` : 'Unavailable',
+      sub: ds.hasCalendarData ? `${ds.recordedDays} recorded days` : 'Calendar unavailable',
+    },
+    {
+      label: 'WEEKLY AVERAGE',
+      value: ds.weeklyAverage !== null ? `${ds.weeklyAverage}` : 'Unavailable',
+      sub: ds.mostActiveWeek ? `Peak: ${ds.mostActiveWeek.total} (${ds.mostActiveWeek.label})` : 'No peak week',
+    },
+    {
+      label: 'MONTHLY AVERAGE',
+      value: ds.monthlyAverage !== null ? `${ds.monthlyAverage}` : 'Unavailable',
+      sub: ds.mostActiveMonth ? `Peak: ${ds.mostActiveMonth.label} (${ds.mostActiveMonth.count})` : 'No peak month',
+    },
+    {
+      label: 'ACTIVE-DAY RATE',
+      value: dp.consistencyScorePct !== null ? `${dp.consistencyScorePct}%` : 'N/A',
+      sub: dp.consistencyScorePct !== null ? `${ds.activeDays}/${ds.recordedDays} UTC days` : '< 14 recorded days',
+    },
+  ];
+  avgCards.forEach((c, idx) => {
+    const x = MARGIN + idx * (avgW + avgGap);
+    drawCard(doc, x, avgY, avgW, 24, COLORS.surface, COLORS.borderSoft, 2.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.2);
+    doc.setTextColor(...COLORS.accentBright);
+    doc.text(c.label, x + 3.5, avgY + 6.5);
+    doc.setFont('helvetica', 'bold');
+    const cColor = c.value === 'Unavailable' || c.value === 'N/A' ? COLORS.textDim : COLORS.text;
+    doc.setTextColor(cColor[0], cColor[1], cColor[2]);
+    doc.setFontSize(c.value.length > 8 ? 10 : 14);
+    doc.text(sanitizePdfText(c.value), x + 3.5, avgY + 15.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(5.8);
+    doc.setTextColor(...COLORS.textMuted);
+    doc.text(sanitizePdfText(c.sub), x + 3.5, avgY + 20.8, { maxWidth: avgW - 7 });
+  });
+
+  // Weekday vs Weekend + Inactive Run card
+  const patY = 74;
+  drawCard(doc, MARGIN, patY, CONTENT_W, 31, COLORS.surface, COLORS.border, 2.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.accentBright);
+  doc.text('CONTRIBUTION CADENCE & INACTIVE PERIODS', MARGIN + 5, patY + 7.5);
+
+  const wdShare = dp.weekdayVsWeekend.weekdaySharePct ?? 0;
+  const weShare = dp.weekdayVsWeekend.weekendSharePct ?? 0;
+  const splitBarW = CONTENT_W - 10;
+  doc.setFillColor(22, 38, 70);
+  doc.rect(MARGIN + 5, patY + 11, splitBarW, 3.4, 'F');
+  if (ds.hasCalendarData && wdShare + weShare > 0) {
+    doc.setFillColor(...COLORS.accentDeep);
+    doc.rect(MARGIN + 5, patY + 11, (wdShare / 100) * splitBarW, 3.4, 'F');
+    doc.setFillColor(...COLORS.accentBright);
+    doc.rect(MARGIN + 5 + (wdShare / 100) * splitBarW, patY + 11, (weShare / 100) * splitBarW, 3.4, 'F');
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.4);
+  doc.setTextColor(...COLORS.textSub);
+  const inactiveText = dp.longestInactivePeriod
+    ? `${dp.longestInactivePeriod.days} ${dp.longestInactivePeriod.days === 1 ? 'day' : 'days'} (${dp.longestInactivePeriod.startDate} to ${dp.longestInactivePeriod.endDate})`
+    : ds.hasCalendarData
+      ? '0 recorded zero days'
+      : 'Unavailable';
+  doc.text(
+    sanitizePdfText(
+      `Weekdays (Mon-Fri): ${dp.weekdayVsWeekend.weekdaySharePct !== null ? `${wdShare}%` : 'Unavailable'} (${dp.weekdayVsWeekend.weekdayTotal})   ·   Weekends (Sat-Sun): ${dp.weekdayVsWeekend.weekendSharePct !== null ? `${weShare}%` : 'Unavailable'} (${dp.weekdayVsWeekend.weekendTotal})   ·   Longest inactive run: ${inactiveText}`,
+    ),
+    MARGIN + 5,
+    patY + 20.5,
+    { maxWidth: splitBarW },
+  );
+  doc.setFont('helvetica', 'italic');
+  doc.setFontSize(6.4);
+  doc.setTextColor(...COLORS.textDim);
+  doc.text(sanitizePdfText(dp.disclaimer), MARGIN + 5, patY + 26.8, { maxWidth: splitBarW });
+
+  // Repository Intelligence Split (2 columns)
+  const riY = 112;
+  const riHalfW = (CONTENT_W - 4) / 2;
+  const ri = da.repositoryIntelligence;
+  drawCard(doc, MARGIN, riY, riHalfW, 42, COLORS.surface, COLORS.borderSoft, 2.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.accentBright);
+  doc.text(`CREATED IN 2026 UTC (${ri.createdIn2026.length})`, MARGIN + 5, riY + 7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.1);
+  doc.setTextColor(...COLORS.textSub);
+  if (ri.createdIn2026.length === 0) {
+    doc.text('No public repos created in 2026 UTC.', MARGIN + 5, riY + 15);
+  } else {
+    ri.createdIn2026.slice(0, 5).forEach((r, idx) => {
+      doc.text(
+        sanitizePdfText(`${r.name}  (${r.primaryLanguage ?? 'Unlisted'} · ${r.totalActivityRecords2026} PR/iss)`),
+        MARGIN + 5,
+        riY + 15 + idx * 5.2,
+        { maxWidth: riHalfW - 10 },
+      );
+    });
+  }
+
+  const riRightX = MARGIN + riHalfW + 4;
+  drawCard(doc, riRightX, riY, riHalfW, 42, COLORS.surface, COLORS.borderSoft, 2.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.accentBright);
+  doc.text(`OLDER / EXTERNAL CONTRIBUTED (${ri.olderContributedIn2026.length})`, riRightX + 5, riY + 7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.1);
+  doc.setTextColor(...COLORS.textSub);
+  if (ri.olderContributedIn2026.length === 0) {
+    doc.text('No PR/issue records in older or external repos.', riRightX + 5, riY + 15);
+  } else {
+    ri.olderContributedIn2026.slice(0, 5).forEach((r, idx) => {
+      doc.text(
+        sanitizePdfText(`${r.fullName}  (${r.prsIn2026} ${r.prsIn2026 === 1 ? 'PR' : 'PRs'} · ${r.issuesIn2026} iss)`),
+        riRightX + 5,
+        riY + 15 + idx * 5.2,
+        { maxWidth: riHalfW - 10 },
+      );
+    });
+  }
+
+  // Growth Highlights
+  const ghY = 161;
+  drawCard(doc, MARGIN, ghY, CONTENT_W, 34, COLORS.surfaceAlt, COLORS.borderSoft, 2.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.5);
+  doc.setTextColor(...COLORS.accentBright);
+  doc.text('EVIDENCE-BACKED GROWTH INSIGHTS', MARGIN + 5, ghY + 7.5);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.1);
+  doc.setTextColor(...COLORS.textSub);
+  if (da.growthInsights.length === 0) {
+    doc.text('No verified growth insights available for this report.', MARGIN + 5, ghY + 15);
+  } else {
+    da.growthInsights.slice(0, 4).forEach((g, idx) => {
+      doc.text(
+        sanitizePdfText(`${g.title}: ${g.evidence}`),
+        MARGIN + 5,
+        ghY + 14.5 + idx * 5,
+        { maxWidth: CONTENT_W - 10 },
+      );
+    });
+  }
+
+  // Data Completeness & API Limitations
+  const dc = da.completeness;
+  const dcY = 202;
+  drawCard(doc, MARGIN, dcY, CONTENT_W, 74, COLORS.surface, COLORS.border, 2.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(7.8);
+  doc.setTextColor(...COLORS.accentBright);
+  doc.text('DATA COMPLETENESS & API LIMITATIONS', MARGIN + 5, dcY + 7.5);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(...COLORS.text);
+  doc.text(
+    sanitizePdfText(`Coverage: ${dc.coveragePct}% (${dc.availableCount} avail · ${dc.partialCount} partial · ${dc.unavailableCount} unavail)`),
+    PAGE_W - MARGIN - 5,
+    dcY + 7.5,
+    { align: 'right' },
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.6);
+  const cCols = 2;
+  const cColW = (CONTENT_W - 14) / cCols;
+  dc.categories.slice(0, 10).forEach((cat, idx) => {
+    const col = idx % cCols;
+    const row = Math.floor(idx / cCols);
+    const cx = MARGIN + 5 + col * (cColW + 4);
+    const cy = dcY + 16 + row * 7;
+    doc.setTextColor(...COLORS.text);
+    doc.text(sanitizePdfText(cat.label), cx, cy);
+    const stColor =
+      cat.availability === 'available'
+        ? COLORS.accentBright
+        : cat.availability === 'partial'
+          ? ([232, 197, 123] as const)
+          : COLORS.textDim;
+    doc.setTextColor(stColor[0], stColor[1], stColor[2]);
+    doc.text(cat.availability.toUpperCase(), cx + cColW, cy, { align: 'right' });
+  });
+
+  doc.setDrawColor(...COLORS.borderSoft);
+  doc.line(MARGIN + 5, dcY + 51, PAGE_W - MARGIN - 5, dcY + 51);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.3);
+  doc.setTextColor(...COLORS.textMuted);
+  dc.limitations.slice(0, 3).forEach((lim, idx) => {
+    doc.text(sanitizePdfText(`- ${lim}`), MARGIN + 5, dcY + 56.5 + idx * 4.8, {
+      maxWidth: CONTENT_W - 10,
+    });
+  });
+  doc.setTextColor(...COLORS.textDim);
+  doc.text(sanitizePdfText(`Collected at: ${dc.collectedAtIso}`), MARGIN + 5, dcY + 71.2);
+
+  drawPageFooter(doc, model, 4, TOTAL_PAGES);
+
+  // =========================================================================
+  // OPTIONAL PAGE 5 — Section 9 (AI Developer Story & Yearbook)
+  // =========================================================================
+  if (includeAiStory) {
+    const dsStory = model.developerStory;
+    doc.addPage();
+    drawRunningHeader(doc, model, avatarDataUrl, 'AI DEVELOPER STORY  ·  YEARBOOK');
+
+    drawSectionHeading(
+      doc,
+      'Section 09  ·  AI Developer Story & Yearbook',
+      'Your 2026 Narrative in Code',
+      34,
+      'Local deterministic engine · No paid AI API',
+    );
+
+    // Explicit AI Disclosure banner
+    drawCard(doc, MARGIN, 44, CONTENT_W, 18, COLORS.surfaceAlt, COLORS.accent, 2.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...COLORS.accentBright);
+    doc.text('VERIFIED ANALYTICS VS. LOCAL NARRATIVE PROSE', MARGIN + 4.5, 50);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.4);
+    doc.setTextColor(...COLORS.textMuted);
+    doc.text(sanitizePdfText(dsStory.disclosure), MARGIN + 4.5, 55.2, {
+      maxWidth: CONTENT_W - 9,
+    });
+
+    // Executive introduction
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(7.6);
+    doc.setTextColor(...COLORS.textSub);
+    doc.text(sanitizePdfText(dsStory.introduction), MARGIN, 69, { maxWidth: CONTENT_W });
+
+    // 7 Narrative Chapters (compact clean cards)
+    let chY = 78;
+    const truncateAtWord = (text: string, maxLen: number): string => {
+      if (text.length <= maxLen) return text;
+      const sliced = text.slice(0, maxLen);
+      const lastSpace = sliced.lastIndexOf(' ');
+      return `${(lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced).replace(/[,.;:\s]+$/, '')}...`;
+    };
+    dsStory.chapters.forEach((chapter) => {
+      const chH = 17.8;
+      drawCard(doc, MARGIN, chY, CONTENT_W, chH, COLORS.surface, COLORS.borderSoft, 2);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.1);
+      doc.setTextColor(...COLORS.accentBright);
+      doc.text(
+        sanitizePdfText(`CH ${String(chapter.chapterNumber).padStart(2, '0')} · ${chapter.label.toUpperCase()}`),
+        MARGIN + 4,
+        chY + 4.8,
+      );
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(8.2);
+      doc.setTextColor(...COLORS.text);
+      doc.text(sanitizePdfText(chapter.title), MARGIN + 34, chY + 5);
+
+      doc.setFont('courier', 'bold');
+      doc.setFontSize(7);
+      const stColor = chapter.isAvailable ? COLORS.accentBright : COLORS.textDim;
+      doc.setTextColor(stColor[0], stColor[1], stColor[2]);
+      doc.text(sanitizePdfText(chapter.statValue), PAGE_W - MARGIN - 4, chY + 5, {
+        align: 'right',
+      });
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.4);
+      doc.setTextColor(...COLORS.textSub);
+      const briefNarrative = truncateAtWord(chapter.narrative, 238);
+      doc.text(sanitizePdfText(briefNarrative), MARGIN + 4, chY + 9.7, {
+        maxWidth: CONTENT_W - 8,
+      });
+
+      doc.setFont('courier', 'normal');
+      doc.setFontSize(5.5);
+      doc.setTextColor(...COLORS.textDim);
+      doc.text(
+        sanitizePdfText(`Evidence: ${chapter.evidence}`),
+        MARGIN + 4,
+        chY + 15.6,
+        { maxWidth: CONTENT_W - 8 },
+      );
+
+      chY += chH + 1.9;
+    });
+
+    // Developer Personality Evolution traits strip
+    const evoY = chY + 2.5;
+    drawCard(doc, MARGIN, evoY, CONTENT_W, 20.5, COLORS.surfaceAlt, COLORS.borderSoft, 2.5);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(...COLORS.accentBright);
+    doc.text(
+      sanitizePdfText(`PERSONALITY EVOLUTION  ·  ${dsStory.evolution.primaryTitle.toUpperCase()}`),
+      MARGIN + 4.5,
+      evoY + 6,
+    );
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(6.6);
+    doc.setTextColor(...COLORS.textSub);
+    const traitLine =
+      dsStory.evolution.traits.length > 0
+        ? dsStory.evolution.traits.map((t) => t.title).join('  ·  ')
+        : 'No multi-trait labels forced (thresholds not met or insufficient data).';
+    doc.text(sanitizePdfText(traitLine), MARGIN + 4.5, evoY + 11.8, {
+      maxWidth: CONTENT_W - 9,
+    });
+    doc.setFontSize(6);
+    doc.setTextColor(...COLORS.textDim);
+    doc.text(sanitizePdfText(dsStory.evolution.summary), MARGIN + 4.5, evoY + 17.1, {
+      maxWidth: CONTENT_W - 9,
+    });
+
+    // Top Insight Evidence rows
+    const insY = evoY + 24;
+    const insH = Math.max(24, PAGE_H - 18 - insY);
+    if (insY < PAGE_H - 36) {
+      drawCard(doc, MARGIN, insY, CONTENT_W, insH, COLORS.surface, COLORS.borderSoft, 2.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.8);
+      doc.setTextColor(...COLORS.accentBright);
+      doc.text('KEY INTELLIGENCE EVIDENCE', MARGIN + 4.5, insY + 6);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.3);
+      doc.setTextColor(...COLORS.textSub);
+      dsStory.insights.slice(0, 5).forEach((ins, idx) => {
+        const lineY = insY + 11.6 + idx * 4.8;
+        if (lineY > insY + insH - 3) return;
+        doc.text(
+          sanitizePdfText(`${ins.title}: ${ins.headline} — ${ins.evidence}`),
+          MARGIN + 4.5,
+          lineY,
+          { maxWidth: CONTENT_W - 9 },
+        );
+      });
+    }
+
+    drawPageFooter(doc, model, 5, TOTAL_PAGES);
+  }
+
+  // =========================================================================
+  // FINAL PAGE — Page 6 (with Yearbook) or Page 5 (without Yearbook)
+  // =========================================================================
+  const finalPageNum = includeAiStory ? 6 : 5;
+  const finalReveal = model.developerStory.finalReveal;
   doc.addPage();
   fillPageBg(doc);
 
@@ -898,12 +1277,21 @@ export function buildRewindPdfDocument(
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8.5);
   doc.setTextColor(...COLORS.accentBright);
-  doc.text('SECTION 08  ·  FINAL SUMMARY', MARGIN, 52);
+  doc.text(
+    includeAiStory ? 'SECTION 10  ·  FINAL REWIND' : 'SECTION 09  ·  FINAL SUMMARY',
+    MARGIN,
+    52,
+  );
 
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(30);
+  doc.setFontSize(includeAiStory ? 23 : 30);
   doc.setTextColor(...COLORS.text);
-  doc.text(model.finalSummary.heading, MARGIN, 66);
+  doc.text(
+    includeAiStory ? finalReveal.heading : model.finalSummary.heading,
+    MARGIN,
+    66,
+    { maxWidth: CONTENT_W },
+  );
 
   doc.setFont('courier', 'normal');
   doc.setFontSize(10.5);
@@ -915,14 +1303,23 @@ export function buildRewindPdfDocument(
   );
 
   // 6 hero metric cards (2 columns x 3 rows)
-  const finalStats = [
-    { label: 'TOTAL CONTRIBUTIONS', value: model.finalSummary.totalContributionsText },
-    { label: 'TOTAL COMMITS', value: model.finalSummary.totalCommitsText },
-    { label: 'TOP 2026 LANGUAGE', value: model.finalSummary.topLanguageText },
-    { label: 'MOST ACTIVE MONTH', value: model.finalSummary.mostActiveMonthText },
-    { label: 'REPOSITORIES CREATED', value: model.finalSummary.repositoryCountText },
-    { label: 'DEVELOPER IDENTITY', value: model.finalSummary.developerIdentityText },
-  ];
+  const finalStats = includeAiStory
+    ? [
+        { label: 'TOTAL CONTRIBUTIONS', value: finalReveal.totalContributions },
+        { label: 'TOTAL COMMITS', value: finalReveal.totalCommits },
+        { label: 'TOP 2026 LANGUAGE', value: finalReveal.topLanguage },
+        { label: 'MOST ACTIVE REPOSITORY', value: finalReveal.mostActiveRepository },
+        { label: 'BIGGEST MILESTONE', value: finalReveal.biggestMilestone },
+        { label: 'DEVELOPER IDENTITY', value: finalReveal.developerIdentity },
+      ]
+    : [
+        { label: 'TOTAL CONTRIBUTIONS', value: model.finalSummary.totalContributionsText },
+        { label: 'TOTAL COMMITS', value: model.finalSummary.totalCommitsText },
+        { label: 'TOP 2026 LANGUAGE', value: model.finalSummary.topLanguageText },
+        { label: 'MOST ACTIVE MONTH', value: model.finalSummary.mostActiveMonthText },
+        { label: 'REPOSITORIES CREATED', value: model.finalSummary.repositoryCountText },
+        { label: 'DEVELOPER IDENTITY', value: model.finalSummary.developerIdentityText },
+      ];
 
   const fGap = 5;
   const fCardW = (CONTENT_W - fGap) / 2;
@@ -944,39 +1341,57 @@ export function buildRewindPdfDocument(
     const isLong = stat.value.length > 16;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(isLong ? 14 : 20);
-    const finalValueColor = stat.value === 'Unavailable' ? COLORS.textDim : COLORS.text;
+    const finalValueColor =
+      stat.value === 'Unavailable' || stat.value === 'None verified'
+        ? COLORS.textDim
+        : COLORS.text;
     doc.setTextColor(finalValueColor[0], finalValueColor[1], finalValueColor[2]);
     doc.text(sanitizePdfText(stat.value), fx + 7, fy + 24.5, { maxWidth: fCardW - 14 });
   });
 
   // Closing statement card
   const closeY = 224;
-  drawCard(doc, MARGIN, closeY, CONTENT_W, 38, COLORS.surfaceAlt, COLORS.accent, 3.5);
+  drawCard(doc, MARGIN, closeY, CONTENT_W, 42, COLORS.surfaceAlt, COLORS.accent, 3.5);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(8);
   doc.setTextColor(...COLORS.accentBright);
   doc.text('2026 IN RETROSPECT', MARGIN + 7, closeY + 9.5);
 
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(10.5);
+  doc.setFontSize(10);
   doc.setTextColor(...COLORS.text);
-  doc.text(sanitizePdfText(model.finalSummary.closingStatement), MARGIN + 7, closeY + 18, {
-    maxWidth: CONTENT_W - 14,
-  });
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(7);
-  doc.setTextColor(...COLORS.textMuted);
   doc.text(
-    sanitizePdfText(
-      `Generated locally from verified public GitHub API responses (${model.dataIntegrity.collectedAtIso.slice(0, 10)} UTC). Zero OAuth tokens or private credentials are stored in this PDF.`,
-    ),
+    sanitizePdfText(includeAiStory ? finalReveal.closingLine : model.finalSummary.closingStatement),
     MARGIN + 7,
-    closeY + 32.5,
+    closeY + 18,
     { maxWidth: CONTENT_W - 14 },
   );
 
-  drawPageFooter(doc, model, 4, TOTAL_PAGES);
+  if (includeAiStory && finalReveal.traitTitles.length > 0) {
+    doc.setFont('courier', 'normal');
+    doc.setFontSize(7);
+    doc.setTextColor(...COLORS.accentBright);
+    doc.text(
+      sanitizePdfText(`Verified traits: ${finalReveal.traitTitles.join('  ·  ')}`),
+      MARGIN + 7,
+      closeY + 30,
+      { maxWidth: CONTENT_W - 14 },
+    );
+  }
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(6.8);
+  doc.setTextColor(...COLORS.textMuted);
+  doc.text(
+    sanitizePdfText(
+      `Generated locally from verified public GitHub API responses (${model.dataIntegrity.collectedAtIso.slice(0, 10)} UTC). Zero OAuth tokens, API keys, or private credentials are stored in this PDF.`,
+    ),
+    MARGIN + 7,
+    closeY + 37.5,
+    { maxWidth: CONTENT_W - 14 },
+  );
+
+  drawPageFooter(doc, model, finalPageNum, TOTAL_PAGES);
 
   return doc;
 }
@@ -984,8 +1399,9 @@ export function buildRewindPdfDocument(
 export async function generateRewindPdfBlob(
   model: RewindReportModel,
   avatarDataUrl: string | null,
+  options?: PdfExportOptions,
 ): Promise<Blob> {
-  const doc = buildRewindPdfDocument(model, avatarDataUrl);
+  const doc = buildRewindPdfDocument(model, avatarDataUrl, options);
   return doc.output('blob');
 }
 

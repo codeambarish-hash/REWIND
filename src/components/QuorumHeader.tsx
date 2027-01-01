@@ -19,7 +19,7 @@ export const QuorumHeader = memo(function QuorumHeader({ onExplore }: QuorumHead
         {/* Zone 2: Concise single-line nav links */}
         <nav
           aria-label="Primary"
-          className="hidden items-center gap-7 text-sm font-medium text-[#8FA3C4] md:flex"
+          className="hidden items-center gap-4 text-xs font-medium text-[#8FA3C4] lg:flex lg:text-sm xl:gap-6"
         >
           <a
             href="#top"
@@ -38,6 +38,18 @@ export const QuorumHeader = memo(function QuorumHeader({ onExplore }: QuorumHead
             className="whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-[#F2F6FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4F8BFF]"
           >
             Identity
+          </a>
+          <a
+            href="#deep-analytics"
+            className="whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-[#F2F6FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4F8BFF]"
+          >
+            Analytics
+          </a>
+          <a
+            href="#ai-developer-story"
+            className="whitespace-nowrap shrink-0 transition-colors duration-150 hover:text-[#F2F6FF] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#4F8BFF]"
+          >
+            Yearbook
           </a>
           <a
             href="#rewind-report"

@@ -14,6 +14,18 @@ const DeveloperIdentitySection = lazy(() =>
   })),
 );
 
+const DeepAnalyticsSection = lazy(() =>
+  import('./components/DeepAnalyticsSection').then((mod) => ({
+    default: mod.DeepAnalyticsSection,
+  })),
+);
+
+const DeveloperStoryExperienceSection = lazy(() =>
+  import('./components/DeveloperStoryExperienceSection').then((mod) => ({
+    default: mod.DeveloperStoryExperienceSection,
+  })),
+);
+
 const RewindReportSection = lazy(() =>
   import('./components/RewindReportSection').then((mod) => ({
     default: mod.RewindReportSection,
@@ -59,6 +71,7 @@ export default function App() {
   const [activeScene, setActiveScene] = useState(0);
   const [storyJumpToken, setStoryJumpToken] = useState(0);
   const [resetSignal, setResetSignal] = useState(0);
+  const [includeAiStory, setIncludeAiStory] = useState(true);
   const reducedMotion = usePrefersReducedMotion();
 
   const rewindState = useGitHubRewind();
@@ -151,6 +164,22 @@ export default function App() {
     setActiveScene(sceneIndex);
     setStoryJumpToken((prev) => prev + 1);
   }, []);
+
+  const handleReplayStory = useCallback(() => {
+    setActiveScene(0);
+    setStoryJumpToken((prev) => prev + 1);
+    const target = document.getElementById('rewind-story');
+    if (target) {
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  }, [reducedMotion]);
+
+  const handleJumpToReport = useCallback(() => {
+    const target = document.getElementById('rewind-report');
+    if (target) {
+      target.scrollIntoView({ behavior: reducedMotion ? 'auto' : 'smooth', block: 'start' });
+    }
+  }, [reducedMotion]);
 
   const handleBackToHero = useCallback(() => {
     window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' });
@@ -368,6 +397,47 @@ export default function App() {
           />
         </Suspense>
 
+        {/* Lazy-loaded Phase 7 — Advanced GitHub Intelligence & Deep Analytics */}
+        <Suspense
+          fallback={
+            <section
+              id="deep-analytics"
+              aria-busy="true"
+              className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
+            />
+          }
+        >
+          <DeepAnalyticsSection
+            report={rewindState.report}
+            connected={Boolean(rewindState.status?.connected)}
+            onJumpToConnect={handleJumpToConnect}
+          />
+        </Suspense>
+
+        {/* Lazy-loaded Phase 8 — AI-Powered Developer Story & Ultimate Yearbook */}
+        <Suspense
+          fallback={
+            <section
+              id="ai-developer-story"
+              aria-busy="true"
+              className="relative z-10 min-h-[280px] scroll-mt-16 border-t border-white/[0.08] bg-[#03060E]"
+            />
+          }
+        >
+          <DeveloperStoryExperienceSection
+            report={rewindState.report}
+            insights={insights}
+            connected={Boolean(rewindState.status?.connected)}
+            connectedAccount={rewindState.status?.account ?? null}
+            includeAiStory={includeAiStory}
+            onToggleIncludeAiStory={setIncludeAiStory}
+            onReplayStory={handleReplayStory}
+            onJumpToReport={handleJumpToReport}
+            onJumpToConnect={handleJumpToConnect}
+            reducedMotion={reducedMotion}
+          />
+        </Suspense>
+
         {/* Lazy-loaded Phase 6 — Complete Report, PDF/PNG Export & Sharing */}
         <Suspense
           fallback={
@@ -383,6 +453,8 @@ export default function App() {
             insights={insights}
             connected={Boolean(rewindState.status?.connected)}
             connectedAccount={rewindState.status?.account ?? null}
+            includeAiStory={includeAiStory}
+            onToggleIncludeAiStory={setIncludeAiStory}
             onJumpToConnect={handleJumpToConnect}
           />
         </Suspense>

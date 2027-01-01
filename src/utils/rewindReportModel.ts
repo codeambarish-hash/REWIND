@@ -13,6 +13,11 @@ import {
   type RepositoryHighlight,
   type VerifiedAchievement,
 } from './developerIdentity';
+import { buildDeepAnalytics, type DeepAnalyticsReport } from './deepAnalytics';
+import {
+  buildDeveloperStoryPackage,
+  type DeveloperStoryPackage,
+} from './developerStoryEngine';
 import { buildHeatmapWeeks2026, type HeatmapGrid2026 } from './heatmapMath';
 import {
   deriveRewindInsights,
@@ -104,6 +109,8 @@ export interface RewindReportModel {
     disclosureItems: string[];
     shareText: string;
   };
+  deepAnalytics: DeepAnalyticsReport;
+  developerStory: DeveloperStoryPackage;
   dataIntegrity: {
     allDatesWithin2026: boolean;
     unavailableMetricsCount: number;
@@ -497,6 +504,8 @@ export function buildRewindReportModel(
       ],
       shareText,
     },
+    deepAnalytics: buildDeepAnalytics(report),
+    developerStory: buildDeveloperStoryPackage(report, connectedAccount, insights),
     dataIntegrity: {
       allDatesWithin2026: report.validation.allDatesWithin2026,
       unavailableMetricsCount: report.validation.unavailableMetricsCount,

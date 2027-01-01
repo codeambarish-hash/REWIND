@@ -6,6 +6,7 @@ import type { RewindReportModel } from '../../utils/rewindReportModel';
 
 interface ReportPreviewProps {
   model: RewindReportModel;
+  includeAiStory?: boolean;
 }
 
 const INTENSITY_CLASSES: Record<IntensityLevel, string> = {
@@ -38,7 +39,10 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
-export const ReportPreview = memo(function ReportPreview({ model }: ReportPreviewProps) {
+export const ReportPreview = memo(function ReportPreview({
+  model,
+  includeAiStory = true,
+}: ReportPreviewProps) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const [hoveredCell, setHoveredCell] = useState<HeatmapCell | null>(null);
 
@@ -617,33 +621,183 @@ export const ReportPreview = memo(function ReportPreview({ model }: ReportPrevie
         )}
       </section>
 
-      {/* Section 8 — Final Summary: YOUR 2026 IN CODE */}
+      {/* Section 8 — Deep Analytics & Data Completeness */}
       <section
-        aria-labelledby="report-sec-8"
+        aria-labelledby="report-sec-8-analytics"
+        className="rounded-xl border border-white/[0.08] bg-[#071024]/90 p-5 sm:p-6"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-semibold tracking-wider text-[#7BA9FF]">
+              SECTION 08 · DEEP ANALYTICS &amp; COMPLETENESS
+            </p>
+            <h4
+              id="report-sec-8-analytics"
+              className="mt-1 font-display text-xl font-bold text-[#F2F6FF]"
+            >
+              Patterns, Repository Origins &amp; Source Coverage
+            </h4>
+          </div>
+          <p className="font-mono text-xs text-[#BFD4F7] tabular-nums">
+            Coverage: {model.deepAnalytics.completeness.coveragePct}% (
+            {model.deepAnalytics.completeness.availableCount} avail ·{' '}
+            {model.deepAnalytics.completeness.partialCount} partial ·{' '}
+            {model.deepAnalytics.completeness.unavailableCount} unavail)
+          </p>
+        </div>
+
+        <dl className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className="rounded-lg border border-white/[0.07] bg-[#040916]/80 p-3">
+            <dt className="text-[11px] text-[#8FA3C4]">Daily Avg</dt>
+            <dd className="mt-1 font-mono text-lg font-bold text-[#F2F6FF] tabular-nums">
+              {model.deepAnalytics.contributionStats.dailyAverage ?? 'Unavailable'}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-white/[0.07] bg-[#040916]/80 p-3">
+            <dt className="text-[11px] text-[#8FA3C4]">Weekly Avg</dt>
+            <dd className="mt-1 font-mono text-lg font-bold text-[#F2F6FF] tabular-nums">
+              {model.deepAnalytics.contributionStats.weeklyAverage ?? 'Unavailable'}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-white/[0.07] bg-[#040916]/80 p-3">
+            <dt className="text-[11px] text-[#8FA3C4]">Active-Day Rate</dt>
+            <dd className="mt-1 font-mono text-lg font-bold text-[#F2F6FF] tabular-nums">
+              {model.deepAnalytics.patterns.consistencyScorePct !== null
+                ? `${model.deepAnalytics.patterns.consistencyScorePct}%`
+                : 'N/A'}
+            </dd>
+          </div>
+          <div className="rounded-lg border border-white/[0.07] bg-[#040916]/80 p-3">
+            <dt className="text-[11px] text-[#8FA3C4]">Repo Split</dt>
+            <dd className="mt-1 font-mono text-sm font-bold text-[#F2F6FF] tabular-nums">
+              {model.deepAnalytics.repositoryIntelligence.createdIn2026.length} new /{' '}
+              {model.deepAnalytics.repositoryIntelligence.olderContributedIn2026.length} older
+            </dd>
+          </div>
+        </dl>
+
+        <p className="mt-3 text-[11px] leading-relaxed text-[#7F94B8]">
+          {model.deepAnalytics.patterns.disclaimer}
+        </p>
+      </section>
+
+      {/* Optional Section 9 — AI Developer Story & Yearbook */}
+      {includeAiStory ? (
+        <section
+          aria-labelledby="report-sec-9-story"
+          data-testid="report-preview-ai-story"
+          className="rounded-xl border border-white/[0.08] bg-[#071024]/90 p-5 sm:p-6"
+        >
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <div>
+              <p className="text-[11px] font-semibold tracking-wider text-[#7BA9FF]">
+                SECTION 09 · AI DEVELOPER STORY &amp; YEARBOOK
+              </p>
+              <h4
+                id="report-sec-9-story"
+                className="mt-1 font-display text-xl font-bold text-[#F2F6FF]"
+              >
+                Your 2026 Narrative in Code
+              </h4>
+            </div>
+            <p className="font-mono text-[11px] text-[#7F94B8]">
+              Local deterministic engine · No paid AI API
+            </p>
+          </div>
+
+          <p className="mt-3 text-xs leading-relaxed text-[#BFD4F7] sm:text-sm">
+            {model.developerStory.introduction}
+          </p>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2">
+            {model.developerStory.chapters.slice(0, 4).map((ch) => (
+              <div
+                key={ch.id}
+                className="min-w-0 rounded-lg border border-white/[0.07] bg-[#040916]/80 p-3.5"
+              >
+                <p className="font-mono text-[10px] font-semibold uppercase tracking-wider text-[#7BA9FF]">
+                  CH {String(ch.chapterNumber).padStart(2, '0')} · {ch.label}
+                </p>
+                <p className="mt-1 font-display text-sm font-bold text-[#F2F6FF]">{ch.title}</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-[#A8BAD8]">{ch.narrative}</p>
+              </div>
+            ))}
+          </div>
+
+          {model.developerStory.evolution.traits.length > 0 ? (
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-[11px] text-[#BFD4F7]">
+              <span className="font-mono uppercase tracking-wider text-[#7BA9FF]">
+                Verified Traits:
+              </span>
+              {model.developerStory.evolution.traits.map((t) => (
+                <span
+                  key={t.id}
+                  className="rounded border border-[#4F8BFF]/35 bg-[#091836] px-2 py-0.5 text-[#E8F0FF]"
+                >
+                  {t.title}
+                </span>
+              ))}
+            </div>
+          ) : null}
+
+          <p className="mt-4 border-t border-white/[0.08] pt-3 text-[11px] text-[#7F94B8]">
+            {model.developerStory.disclosure}
+          </p>
+        </section>
+      ) : null}
+
+      {/* Final Section — Final Rewind / Final Summary */}
+      <section
+        aria-labelledby="report-sec-final"
         className="rounded-xl border border-[#4F8BFF]/40 bg-gradient-to-br from-[#06122C] via-[#071024] to-[#03060E] p-6 sm:p-8 lg:p-10"
       >
         <p className="text-[11px] font-semibold tracking-wider text-[#7BA9FF]">
-          SECTION 08 · FINAL SUMMARY
+          {includeAiStory ? 'SECTION 10 · FINAL REWIND' : 'SECTION 09 · FINAL SUMMARY'}
         </p>
         <h4
-          id="report-sec-8"
-          className="mt-2 font-display text-3xl font-extrabold tracking-tight text-[#F2F6FF] sm:text-4xl"
+          id="report-sec-final"
+          className="mt-2 font-display text-2xl font-extrabold tracking-tight text-[#F2F6FF] sm:text-4xl"
         >
-          {model.finalSummary.heading}
+          {includeAiStory ? model.developerStory.finalReveal.heading : model.finalSummary.heading}
         </h4>
 
         <dl className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-3">
-          {[
-            { label: 'Total Contributions', value: model.finalSummary.totalContributionsText },
-            { label: 'Total Commits', value: model.finalSummary.totalCommitsText },
-            { label: 'Top Language', value: model.finalSummary.topLanguageText },
-            { label: 'Most Active Month', value: model.finalSummary.mostActiveMonthText },
-            { label: 'Repos Created', value: model.finalSummary.repositoryCountText },
-            { label: 'Developer Identity', value: model.finalSummary.developerIdentityText },
-          ].map((stat) => (
-            <div key={stat.label} className="border-t border-white/[0.12] pt-3">
+          {(includeAiStory
+            ? [
+                {
+                  label: 'Total Contributions',
+                  value: model.developerStory.finalReveal.totalContributions,
+                },
+                { label: 'Total Commits', value: model.developerStory.finalReveal.totalCommits },
+                { label: 'Top Language', value: model.developerStory.finalReveal.topLanguage },
+                {
+                  label: 'Most Active Repo',
+                  value: model.developerStory.finalReveal.mostActiveRepository,
+                },
+                {
+                  label: 'Biggest Milestone',
+                  value: model.developerStory.finalReveal.biggestMilestone,
+                },
+                {
+                  label: 'Developer Identity',
+                  value: model.developerStory.finalReveal.developerIdentity,
+                },
+              ]
+            : [
+                {
+                  label: 'Total Contributions',
+                  value: model.finalSummary.totalContributionsText,
+                },
+                { label: 'Total Commits', value: model.finalSummary.totalCommitsText },
+                { label: 'Top Language', value: model.finalSummary.topLanguageText },
+                { label: 'Most Active Month', value: model.finalSummary.mostActiveMonthText },
+                { label: 'Repos Created', value: model.finalSummary.repositoryCountText },
+                { label: 'Developer Identity', value: model.finalSummary.developerIdentityText },
+              ]
+          ).map((stat) => (
+            <div key={stat.label} className="min-w-0 border-t border-white/[0.12] pt-3">
               <dt className="text-[11px] text-[#8FA3C4]">{stat.label}</dt>
-              <dd className="mt-1 font-display text-lg font-bold text-[#F2F6FF] sm:text-xl">
+              <dd className="mt-1 break-words font-display text-lg font-bold text-[#F2F6FF] sm:text-xl">
                 {stat.value}
               </dd>
             </div>
@@ -651,7 +805,9 @@ export const ReportPreview = memo(function ReportPreview({ model }: ReportPrevie
         </dl>
 
         <p className="mt-6 max-w-3xl text-sm leading-relaxed text-[#C2D4F2] sm:text-base">
-          {model.finalSummary.closingStatement}
+          {includeAiStory
+            ? model.developerStory.finalReveal.closingLine
+            : model.finalSummary.closingStatement}
         </p>
       </section>
     </div>

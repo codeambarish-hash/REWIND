@@ -296,18 +296,25 @@ function formatBytes(bytes: number): string {
   return `${bytes} B`;
 }
 
+export interface CanvasReportExportOptions {
+  includeAiStory?: boolean;
+}
+
 /**
- * Generates 4 numbered high-resolution A4-ratio PNG report pages (1240 × 1754 px).
+ * Generates 6 numbered high-resolution A4-ratio PNG report pages (1240 × 1754 px)
+ * when the AI Developer Story & Yearbook is enabled, or 5 pages when disabled.
  */
 export async function renderFullReportPages(
   model: RewindReportModel,
   avatarDataUrl: string | null,
+  options?: CanvasReportExportOptions,
 ): Promise<Array<{ pageNumber: number; filename: string; blob: Blob }>> {
+  const includeAiStory = options?.includeAiStory ?? true;
   const W = 1240;
   const H = 1754;
   const PAD = 64;
   const CW = W - PAD * 2;
-  const TOTAL = 4;
+  const TOTAL = includeAiStory ? 6 : 5;
 
   const pages: HTMLCanvasElement[] = [];
 
@@ -693,8 +700,265 @@ export async function renderFullReportPages(
     pages.push(c);
   }
 
-  // ----- Page 4: Final Summary (YOUR 2026 IN CODE) -----
+  // ----- Page 4: Deep Analytics & Data Completeness -----
   {
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    drawBackground(ctx, W, H);
+    await drawCircularAvatarCanvas(ctx, PAD, 56, 62, avatarDataUrl, model.header.displayName, model.header.login);
+    ctx.fillStyle = '#F2F6FF';
+    ctx.font = `700 24px ${SANS}`;
+    ctx.fillText('MY GITHUB REWIND 2026', PAD + 80, 82);
+    ctx.fillStyle = '#8FA3C4';
+    ctx.font = `500 16px ${MONO}`;
+    ctx.fillText(`@${model.header.login} · DEEP ANALYTICS · DATA COMPLETENESS`, PAD + 80, 108);
+
+    const da = model.deepAnalytics;
+    const ds = da.contributionStats;
+    const dp = da.patterns;
+
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 16px ${SANS}`;
+    ctx.fillText('SECTION 08 · DEEP ANALYTICS & PATTERNS', PAD, 190);
+    ctx.fillStyle = '#F2F6FF';
+    ctx.font = `700 34px ${SANS}`;
+    ctx.fillText('Averages, Consistency & Repository Origins', PAD, 232);
+
+    const qCols = 4;
+    const qGap = 18;
+    const qW = (CW - qGap * (qCols - 1)) / qCols;
+    const qCards = [
+      { label: 'DAILY AVG', val: ds.dailyAverage !== null ? String(ds.dailyAverage) : 'N/A', sub: `${ds.recordedDays} recorded days` },
+      { label: 'WEEKLY AVG', val: ds.weeklyAverage !== null ? String(ds.weeklyAverage) : 'N/A', sub: ds.mostActiveWeek ? `Peak: ${ds.mostActiveWeek.total}` : 'No peak week' },
+      { label: 'MONTHLY AVG', val: ds.monthlyAverage !== null ? String(ds.monthlyAverage) : 'N/A', sub: ds.mostActiveMonth ? `Peak: ${ds.mostActiveMonth.label}` : 'No peak month' },
+      { label: 'ACTIVE-DAY RATE', val: dp.consistencyScorePct !== null ? `${dp.consistencyScorePct}%` : 'N/A', sub: `${ds.activeDays ?? 0}/${ds.recordedDays} days` },
+    ];
+    qCards.forEach((qc, i) => {
+      const x = PAD + i * (qW + qGap);
+      roundRect(ctx, x, 266, qW, 138, 14);
+      drawCardShell(ctx, qW, 138);
+      ctx.fillStyle = '#7BA9FF';
+      ctx.font = `700 13px ${SANS}`;
+      ctx.fillText(qc.label, x + 20, 304);
+      ctx.fillStyle = qc.val === 'N/A' ? '#7F94B8' : '#F2F6FF';
+      ctx.font = `700 38px ${MONO}`;
+      ctx.fillText(qc.val, x + 20, 356);
+      ctx.fillStyle = '#8FA3C4';
+      ctx.font = `500 14px ${SANS}`;
+      ctx.fillText(qc.sub, x + 20, 384);
+    });
+
+    // Cadence & Inactive card
+    roundRect(ctx, PAD, 434, CW, 190, 16);
+    drawCardShell(ctx, CW, 190);
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 16px ${SANS}`;
+    ctx.fillText('WEEKDAY VS WEEKEND & INACTIVE RUNS', PAD + 32, 480);
+    const wdPct = dp.weekdayVsWeekend.weekdaySharePct ?? 0;
+    const wePct = dp.weekdayVsWeekend.weekendSharePct ?? 0;
+    ctx.fillStyle = '#132242';
+    ctx.fillRect(PAD + 32, 504, CW - 64, 20);
+    if (ds.hasCalendarData && wdPct + wePct > 0) {
+      ctx.fillStyle = '#1D5BFF';
+      ctx.fillRect(PAD + 32, 504, ((CW - 64) * wdPct) / 100, 20);
+      ctx.fillStyle = '#7BA9FF';
+      ctx.fillRect(PAD + 32 + ((CW - 64) * wdPct) / 100, 504, ((CW - 64) * wePct) / 100, 20);
+    }
+    ctx.fillStyle = '#BFD4F7';
+    ctx.font = `500 18px ${SANS}`;
+    ctx.fillText(
+      `Weekdays: ${dp.weekdayVsWeekend.weekdaySharePct !== null ? `${wdPct}%` : 'Unavailable'} (${dp.weekdayVsWeekend.weekdayTotal})   ·   Weekends: ${dp.weekdayVsWeekend.weekendSharePct !== null ? `${wePct}%` : 'Unavailable'} (${dp.weekdayVsWeekend.weekendTotal})   ·   Longest inactive: ${dp.longestInactivePeriod ? `${dp.longestInactivePeriod.days} days` : ds.hasCalendarData ? '0 days' : 'Unavailable'}`,
+      PAD + 32,
+      556,
+    );
+    ctx.fillStyle = '#7F94B8';
+    ctx.font = `400 15px ${SANS}`;
+    ctx.fillText(dp.disclaimer, PAD + 32, 594);
+
+    // Repository Intelligence split
+    const riHalf = (CW - 24) / 2;
+    const ri = da.repositoryIntelligence;
+    roundRect(ctx, PAD, 656, riHalf, 260, 16);
+    drawCardShell(ctx, riHalf, 260);
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 16px ${SANS}`;
+    ctx.fillText(`CREATED IN 2026 UTC (${ri.createdIn2026.length})`, PAD + 28, 702);
+    ctx.fillStyle = '#E8F0FF';
+    ctx.font = `500 17px ${SANS}`;
+    if (ri.createdIn2026.length === 0) {
+      ctx.fillText('No public repos created in 2026 UTC.', PAD + 28, 746);
+    } else {
+      ri.createdIn2026.slice(0, 5).forEach((r, i) => {
+        ctx.fillText(`${r.name} · ${r.primaryLanguage ?? 'Unlisted'}`, PAD + 28, 744 + i * 32);
+      });
+    }
+
+    const rRx = PAD + riHalf + 24;
+    roundRect(ctx, rRx, 656, riHalf, 260, 16);
+    drawCardShell(ctx, riHalf, 260);
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 16px ${SANS}`;
+    ctx.fillText(`OLDER / EXTERNAL (${ri.olderContributedIn2026.length})`, rRx + 28, 702);
+    ctx.fillStyle = '#E8F0FF';
+    ctx.font = `500 17px ${SANS}`;
+    if (ri.olderContributedIn2026.length === 0) {
+      ctx.fillText('No PR/issue records in older/external repos.', rRx + 28, 746);
+    } else {
+      ri.olderContributedIn2026.slice(0, 5).forEach((r, i) => {
+        ctx.fillText(`${r.fullName} (${r.prsIn2026} PR, ${r.issuesIn2026} iss)`, rRx + 28, 744 + i * 32);
+      });
+    }
+
+    // Data Completeness box
+    const dc = da.completeness;
+    roundRect(ctx, PAD, 956, CW, 620, 18);
+    drawCardShell(ctx, CW, 620, '#09152E');
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 17px ${SANS}`;
+    ctx.fillText('DATA COMPLETENESS & API LIMITATIONS', PAD + 36, 1006);
+    ctx.fillStyle = '#F2F6FF';
+    ctx.font = `700 28px ${MONO}`;
+    ctx.textAlign = 'right';
+    ctx.fillText(`${dc.coveragePct}% coverage`, W - PAD - 36, 1006);
+    ctx.textAlign = 'left';
+
+    ctx.fillStyle = '#9FB3D4';
+    ctx.font = `500 16px ${SANS}`;
+    ctx.fillText(dc.coverageFormulaNote, PAD + 36, 1044);
+
+    dc.categories.slice(0, 10).forEach((cat, idx) => {
+      const col = idx % 2;
+      const row = Math.floor(idx / 2);
+      const cwCat = (CW - 110) / 2;
+      const cx = PAD + 36 + col * (cwCat + 38);
+      const cy = 1100 + row * 56;
+      ctx.fillStyle = '#E8F0FF';
+      ctx.font = `500 18px ${SANS}`;
+      ctx.fillText(cat.label, cx, cy);
+      ctx.fillStyle =
+        cat.availability === 'available'
+          ? '#7BA9FF'
+          : cat.availability === 'partial'
+            ? '#E8C57B'
+            : '#7F94B8';
+      ctx.font = `600 16px ${MONO}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(cat.availability.toUpperCase(), cx + cwCat, cy);
+      ctx.textAlign = 'left';
+    });
+
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.beginPath();
+    ctx.moveTo(PAD + 36, 1390);
+    ctx.lineTo(W - PAD - 36, 1390);
+    ctx.stroke();
+
+    ctx.fillStyle = '#8FA3C4';
+    ctx.font = `400 16px ${SANS}`;
+    dc.limitations.slice(0, 3).forEach((lim, idx) => {
+      const lines = wrapTextLines(ctx, `- ${lim}`, CW - 72, 1);
+      ctx.fillText(lines[0] ?? '', PAD + 36, 1434 + idx * 36);
+    });
+    ctx.fillStyle = '#6C82A6';
+    ctx.font = `500 14px ${MONO}`;
+    ctx.fillText(`Snapshot collected: ${dc.collectedAtIso}`, PAD + 36, 1550);
+
+    drawPageFooterCanvas(ctx, model, W, H, 4, TOTAL);
+    pages.push(c);
+  }
+
+  // ----- Optional Page 5: AI Developer Story & Yearbook -----
+  if (includeAiStory) {
+    const dsStory = model.developerStory;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const ctx = c.getContext('2d')!;
+    drawBackground(ctx, W, H);
+    await drawCircularAvatarCanvas(ctx, PAD, 56, 62, avatarDataUrl, model.header.displayName, model.header.login);
+    ctx.fillStyle = '#F2F6FF';
+    ctx.font = `700 24px ${SANS}`;
+    ctx.fillText('MY GITHUB REWIND 2026', PAD + 80, 82);
+    ctx.fillStyle = '#8FA3C4';
+    ctx.font = `500 16px ${MONO}`;
+    ctx.fillText(`@${model.header.login} · AI DEVELOPER STORY · YEARBOOK`, PAD + 80, 108);
+
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 16px ${SANS}`;
+    ctx.fillText('SECTION 09 · AI DEVELOPER STORY & YEARBOOK', PAD, 186);
+    ctx.fillStyle = '#F2F6FF';
+    ctx.font = `700 34px ${SANS}`;
+    ctx.fillText('Your 2026 Narrative in Code', PAD, 228);
+
+    // Disclosure card
+    roundRect(ctx, PAD, 256, CW, 98, 14);
+    drawCardShell(ctx, CW, 98, '#09152E', 'rgba(79, 139, 255, 0.5)');
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 14px ${SANS}`;
+    ctx.fillText('VERIFIED ANALYTICS VS. LOCAL NARRATIVE PROSE', PAD + 26, 290);
+    ctx.fillStyle = '#9FB3D4';
+    ctx.font = `400 15px ${SANS}`;
+    const dLines = wrapTextLines(ctx, dsStory.disclosure, CW - 52, 2);
+    dLines.forEach((l, i) => ctx.fillText(l, PAD + 26, 316 + i * 20));
+
+    // 7 Narrative chapters
+    let cy = 382;
+    dsStory.chapters.forEach((ch) => {
+      roundRect(ctx, PAD, cy, CW, 128, 12);
+      drawCardShell(ctx, CW, 128);
+      ctx.fillStyle = '#7BA9FF';
+      ctx.font = `700 13px ${MONO}`;
+      ctx.fillText(`CH ${String(ch.chapterNumber).padStart(2, '0')} · ${ch.label.toUpperCase()}`, PAD + 24, cy + 32);
+
+      ctx.fillStyle = '#F2F6FF';
+      ctx.font = `700 20px ${SANS}`;
+      ctx.fillText(ch.title, PAD + 210, cy + 32);
+
+      ctx.fillStyle = ch.isAvailable ? '#7BA9FF' : '#7F94B8';
+      ctx.font = `700 18px ${MONO}`;
+      ctx.textAlign = 'right';
+      ctx.fillText(ch.statValue, W - PAD - 24, cy + 32);
+      ctx.textAlign = 'left';
+
+      ctx.fillStyle = '#BFD4F7';
+      ctx.font = `400 15px ${SANS}`;
+      const nLines = wrapTextLines(ctx, ch.narrative, CW - 48, 2);
+      nLines.forEach((l, i) => ctx.fillText(l, PAD + 24, cy + 62 + i * 21));
+
+      ctx.fillStyle = '#6C82A6';
+      ctx.font = `500 13px ${MONO}`;
+      ctx.fillText(`Evidence: ${ch.evidence}`.slice(0, 108), PAD + 24, cy + 110);
+      cy += 142;
+    });
+
+    // Evolution summary footer box
+    roundRect(ctx, PAD, 1398, CW, 178, 16);
+    drawCardShell(ctx, CW, 178, '#09152E');
+    ctx.fillStyle = '#7BA9FF';
+    ctx.font = `700 15px ${SANS}`;
+    ctx.fillText(`PERSONALITY EVOLUTION · ${dsStory.evolution.primaryTitle.toUpperCase()}`, PAD + 28, 1442);
+    ctx.fillStyle = '#E8F0FF';
+    ctx.font = `500 18px ${SANS}`;
+    const tStr =
+      dsStory.evolution.traits.length > 0
+        ? dsStory.evolution.traits.map((t) => `[${t.title}]`).join('  ')
+        : 'No multi-trait labels forced (thresholds not met or insufficient data).';
+    const tLines = wrapTextLines(ctx, tStr, CW - 56, 2);
+    tLines.forEach((l, i) => ctx.fillText(l, PAD + 28, 1482 + i * 26));
+    ctx.fillStyle = '#8FA3C4';
+    ctx.font = `400 15px ${SANS}`;
+    ctx.fillText(dsStory.evolution.summary, PAD + 28, 1546);
+
+    drawPageFooterCanvas(ctx, model, W, H, 5, TOTAL);
+    pages.push(c);
+  }
+
+  // ----- Final Page: Page 6 (with Yearbook) or Page 5 (without Yearbook) -----
+  {
+    const finalPageNum = includeAiStory ? 6 : 5;
+    const finalReveal = model.developerStory.finalReveal;
     const c = document.createElement('canvas');
     c.width = W;
     c.height = H;
@@ -705,22 +969,35 @@ export async function renderFullReportPages(
 
     ctx.fillStyle = '#7BA9FF';
     ctx.font = `700 18px ${SANS}`;
-    ctx.fillText('SECTION 08 · FINAL SUMMARY', PAD, 316);
+    ctx.fillText(
+      includeAiStory ? 'SECTION 10 · FINAL REWIND' : 'SECTION 09 · FINAL SUMMARY',
+      PAD,
+      316,
+    );
     ctx.fillStyle = '#F2F6FF';
-    ctx.font = `800 72px ${SANS}`;
-    ctx.fillText(model.finalSummary.heading, PAD, 398);
+    ctx.font = `800 ${includeAiStory ? 54 : 72}px ${SANS}`;
+    ctx.fillText(includeAiStory ? finalReveal.heading : model.finalSummary.heading, PAD, 398);
     ctx.fillStyle = '#BFD4F7';
     ctx.font = `500 24px ${MONO}`;
     ctx.fillText(`@${model.header.login}  ·  ${model.header.dateRange} (UTC)`, PAD, 452);
 
-    const fStats = [
-      { label: 'TOTAL CONTRIBUTIONS', value: model.finalSummary.totalContributionsText },
-      { label: 'TOTAL COMMITS', value: model.finalSummary.totalCommitsText },
-      { label: 'TOP 2026 LANGUAGE', value: model.finalSummary.topLanguageText },
-      { label: 'MOST ACTIVE MONTH', value: model.finalSummary.mostActiveMonthText },
-      { label: 'REPOSITORIES CREATED', value: model.finalSummary.repositoryCountText },
-      { label: 'DEVELOPER IDENTITY', value: model.finalSummary.developerIdentityText },
-    ];
+    const fStats = includeAiStory
+      ? [
+          { label: 'TOTAL CONTRIBUTIONS', value: finalReveal.totalContributions },
+          { label: 'TOTAL COMMITS', value: finalReveal.totalCommits },
+          { label: 'TOP 2026 LANGUAGE', value: finalReveal.topLanguage },
+          { label: 'MOST ACTIVE REPOSITORY', value: finalReveal.mostActiveRepository },
+          { label: 'BIGGEST MILESTONE', value: finalReveal.biggestMilestone },
+          { label: 'DEVELOPER IDENTITY', value: finalReveal.developerIdentity },
+        ]
+      : [
+          { label: 'TOTAL CONTRIBUTIONS', value: model.finalSummary.totalContributionsText },
+          { label: 'TOTAL COMMITS', value: model.finalSummary.totalCommitsText },
+          { label: 'TOP 2026 LANGUAGE', value: model.finalSummary.topLanguageText },
+          { label: 'MOST ACTIVE MONTH', value: model.finalSummary.mostActiveMonthText },
+          { label: 'REPOSITORIES CREATED', value: model.finalSummary.repositoryCountText },
+          { label: 'DEVELOPER IDENTITY', value: model.finalSummary.developerIdentityText },
+        ];
     const fw = (CW - 28) / 2;
     fStats.forEach((s, idx) => {
       const col = idx % 2;
@@ -732,8 +1009,9 @@ export async function renderFullReportPages(
       ctx.fillStyle = '#7BA9FF';
       ctx.font = `700 16px ${SANS}`;
       ctx.fillText(s.label, x + 36, y + 58);
-      ctx.fillStyle = s.value === 'Unavailable' ? '#7F94B8' : '#F2F6FF';
-      ctx.font = `700 ${s.value.length > 15 ? 34 : 54}px ${SANS}`;
+      ctx.fillStyle =
+        s.value === 'Unavailable' || s.value === 'None verified' ? '#7F94B8' : '#F2F6FF';
+      ctx.font = `700 ${s.value.length > 15 ? 32 : 54}px ${SANS}`;
       ctx.fillText(s.value, x + 36, y + 132);
     });
 
@@ -744,10 +1022,15 @@ export async function renderFullReportPages(
     ctx.fillText('2026 IN RETROSPECT', PAD + 44, 1296);
     ctx.fillStyle = '#F2F6FF';
     ctx.font = `500 28px ${SANS}`;
-    const cLines = wrapTextLines(ctx, model.finalSummary.closingStatement, CW - 88, 3);
+    const cLines = wrapTextLines(
+      ctx,
+      includeAiStory ? finalReveal.closingLine : model.finalSummary.closingStatement,
+      CW - 88,
+      3,
+    );
     cLines.forEach((l, i) => ctx.fillText(l, PAD + 44, 1352 + i * 40));
 
-    drawPageFooterCanvas(ctx, model, W, H, 4, TOTAL);
+    drawPageFooterCanvas(ctx, model, W, H, finalPageNum, TOTAL);
     pages.push(c);
   }
 

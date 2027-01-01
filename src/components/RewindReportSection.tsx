@@ -25,6 +25,8 @@ interface RewindReportSectionProps {
   insights: RewindInsights | null;
   connected: boolean;
   connectedAccount: GitHubAccountInfo | null;
+  includeAiStory: boolean;
+  onToggleIncludeAiStory: (next: boolean) => void;
   onJumpToConnect: () => void;
 }
 
@@ -33,6 +35,8 @@ export const RewindReportSection = memo(function RewindReportSection({
   insights,
   connected,
   connectedAccount,
+  includeAiStory,
+  onToggleIncludeAiStory,
   onJumpToConnect,
 }: RewindReportSectionProps) {
   const [showPreview, setShowPreview] = useState(true);
@@ -69,36 +73,44 @@ export const RewindReportSection = memo(function RewindReportSection({
 
   const handleDownloadPdf = useCallback(async () => {
     if (!model) return;
+    const pageCount = includeAiStory ? 6 : 5;
     clearFeedback();
     setBusyTask('pdf');
-    setProgressText('Building 4-page A4 vector PDF with contribution heatmap…');
+    setProgressText(
+      includeAiStory
+        ? 'Building 6-page A4 Yearbook PDF with AI Developer Story & deep analytics…'
+        : 'Building 5-page A4 vector PDF with heatmap & deep analytics…',
+    );
     try {
       const freshAvatar =
         avatarDataUrl ?? (await loadCircularAvatarDataUrl(model.header.avatarUrl, 256));
-      const blob = await generateRewindPdfBlob(model, freshAvatar);
+      const blob = await generateRewindPdfBlob(model, freshAvatar, { includeAiStory });
       if (blob.size < 1000) {
         throw new Error('Generated PDF appears incomplete. Please try again.');
       }
       const filename = `${model.filenameSlug}.pdf`;
       triggerBlobDownload(blob, filename);
-      setSuccessText(`Downloaded ${filename} (${Math.round(blob.size / 1024)} KB, 4 A4 pages).`);
+      setSuccessText(
+        `Downloaded ${filename} (${Math.round(blob.size / 1024)} KB, ${pageCount} A4 pages).`,
+      );
     } catch (err) {
       setErrorText(err instanceof Error ? err.message : 'Unable to generate PDF report.');
     } finally {
       setBusyTask('none');
       setProgressText(null);
     }
-  }, [avatarDataUrl, clearFeedback, model]);
+  }, [avatarDataUrl, clearFeedback, includeAiStory, model]);
 
   const handleDownloadFullImages = useCallback(async () => {
     if (!model) return;
+    const pageCount = includeAiStory ? 6 : 5;
     clearFeedback();
     setBusyTask('png');
-    setProgressText('Rendering 4 numbered high-resolution PNG report pages…');
+    setProgressText(`Rendering ${pageCount} numbered high-resolution PNG report pages…`);
     try {
       const freshAvatar =
         avatarDataUrl ?? (await loadCircularAvatarDataUrl(model.header.avatarUrl, 256));
-      const pages = await renderFullReportPages(model, freshAvatar);
+      const pages = await renderFullReportPages(model, freshAvatar, { includeAiStory });
       for (let i = 0; i < pages.length; i += 1) {
         triggerBlobDownload(pages[i].blob, pages[i].filename);
         // Brief pause avoids browser throttling multi-file downloads
@@ -117,7 +129,7 @@ export const RewindReportSection = memo(function RewindReportSection({
       setBusyTask('none');
       setProgressText(null);
     }
-  }, [avatarDataUrl, clearFeedback, model]);
+  }, [avatarDataUrl, clearFeedback, includeAiStory, model]);
 
   const handleCopyShareUrl = useCallback(async () => {
     clearFeedback();
@@ -186,8 +198,9 @@ export const RewindReportSection = memo(function RewindReportSection({
 
           <div className="lg:col-span-5 lg:pb-1">
             <p className="max-w-xl text-sm leading-relaxed text-[#9BB0D1] sm:text-base">
-              Preview all eight verified sections, download a multi-page A4 vector PDF or four
-              numbered high-resolution PNG pages, and share individual social highlight cards.
+              Preview your verified report, download a {includeAiStory ? 'six-page' : 'five-page'}{' '}
+              A4 vector PDF or {includeAiStory ? 'six' : 'five'} high-resolution PNG pages, and
+              share social highlight cards.
             </p>
           </div>
         </div>
@@ -242,7 +255,7 @@ export const RewindReportSection = memo(function RewindReportSection({
                 >
                   <Images className="h-4 w-4 text-[#7BA9FF]" aria-hidden="true" />
                   {busyTask === 'png'
-                    ? 'Rendering 4 PNG Pages…'
+                    ? `Rendering ${includeAiStory ? 6 : 5} PNG Pages…`
                     : 'Download Full Rewind as Image'}
                 </button>
 
@@ -310,6 +323,26 @@ export const RewindReportSection = memo(function RewindReportSection({
                 </p>
               ) : null}
 
+              {/* Optional AI Developer Story Yearbook Toggle */}
+              <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.08] pt-4 text-xs">
+                <label className="inline-flex cursor-pointer items-center gap-2.5 font-medium text-[#DCE7FA]">
+                  <input
+                    type="checkbox"
+                    checked={includeAiStory}
+                    onChange={(event) => onToggleIncludeAiStory(event.target.checked)}
+                    data-testid="toggle-include-ai-story"
+                    className="h-4 w-4 cursor-pointer rounded border-white/30 bg-[#0A152E] accent-[#1D5BFF]"
+                  />
+                  <span>Include AI Developer Story &amp; Yearbook section</span>
+                </label>
+                <span
+                  data-testid="report-page-count-label"
+                  className="font-mono text-[11px] text-[#7BA9FF] tabular-nums"
+                >
+                  {includeAiStory ? '6 A4 pages / 6 PNG pages' : '5 A4 pages / 5 PNG pages'}
+                </span>
+              </div>
+
               {/* Transparent Sharing Disclosure */}
               <div className="mt-4 flex flex-wrap items-start gap-2.5 border-t border-white/[0.08] pt-4 text-xs text-[#8FA3C4]">
                 <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#7BA9FF]" aria-hidden="true" />
@@ -322,7 +355,9 @@ export const RewindReportSection = memo(function RewindReportSection({
               </div>
             </div>
 
-            {showPreview ? <ReportPreview model={model} /> : null}
+            {showPreview ? (
+              <ReportPreview model={model} includeAiStory={includeAiStory} />
+            ) : null}
 
             <SocialCardsGallery model={model} avatarDataUrl={avatarDataUrl} />
           </div>
