@@ -1,17 +1,48 @@
+import { useEffect, useRef } from 'react';
 import type { SlabIndex } from '../scene/cubeMath';
+import { createCubeHaptics, type CubeHapticsController } from '../scene/cubeHaptics';
 
 interface CubeFallbackProps {
   isSplit: boolean;
   onToggleSplit: () => void;
   selectedLayer?: SlabIndex | null;
+  reducedMotion?: boolean;
 }
 
 /**
  * Graceful non-WebGL architectural SVG fallback representing the 3x3x3 cobalt glass formation.
  */
-export function CubeFallback({ isSplit, onToggleSplit, selectedLayer = null }: CubeFallbackProps) {
+export function CubeFallback({
+  isSplit,
+  onToggleSplit,
+  selectedLayer = null,
+  reducedMotion = false,
+}: CubeFallbackProps) {
   const expanded = isSplit || selectedLayer !== null;
   const slabOffsets = expanded ? [26, 0, -26] : [0, 0, 0];
+  const hapticsRef = useRef<CubeHapticsController | null>(null);
+
+  useEffect(() => {
+    const haptics = createCubeHaptics({ reducedMotion, initialExpanded: expanded });
+    hapticsRef.current = haptics;
+    return () => {
+      haptics.dispose();
+      hapticsRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    hapticsRef.current?.setReducedMotion(reducedMotion);
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    hapticsRef.current?.syncExpandedState(expanded);
+  }, [expanded]);
+
+  const handleToggle = () => {
+    hapticsRef.current?.syncExpandedState(!expanded);
+    onToggleSplit();
+  };
 
   return (
     <div
@@ -22,7 +53,7 @@ export function CubeFallback({ isSplit, onToggleSplit, selectedLayer = null }: C
     >
       <button
         type="button"
-        onClick={onToggleSplit}
+        onClick={handleToggle}
         aria-label={expanded ? 'Reassemble cobalt cube slabs' : 'Separate cobalt cube into three slabs'}
         className="group relative flex h-72 w-72 cursor-pointer items-center justify-center rounded-full focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-8 focus-visible:outline-[#4F8BFF] md:h-96 md:w-96 lg:ml-[34%]"
       >

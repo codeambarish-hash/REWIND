@@ -29,6 +29,7 @@ import {
   detectSoftwareWebGL,
   isWebGLAvailable,
 } from '../scene/cobaltMaterials';
+import { createCubeHaptics, type CubeHapticsController } from '../scene/cubeHaptics';
 import { CubeFallback } from './CubeFallback';
 
 export interface CobaltCubeSceneProps {
@@ -102,19 +103,23 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
   const onHoverChangeRef = useRef(onHoverChange);
   const requestWakeRef = useRef<(() => void) | null>(null);
   const resetViewRef = useRef<(() => void) | null>(null);
+  const hapticsRef = useRef<CubeHapticsController | null>(null);
 
   useEffect(() => {
     isSplitRef.current = isSplit;
+    hapticsRef.current?.syncExpandedState(isSplit || selectedLayerRef.current !== null);
     requestWakeRef.current?.();
   }, [isSplit]);
 
   useEffect(() => {
     selectedLayerRef.current = selectedLayer;
+    hapticsRef.current?.syncExpandedState(isSplitRef.current || selectedLayer !== null);
     requestWakeRef.current?.();
   }, [selectedLayer]);
 
   useEffect(() => {
     reducedMotionRef.current = reducedMotion;
+    hapticsRef.current?.setReducedMotion(reducedMotion);
     requestWakeRef.current?.();
   }, [reducedMotion]);
 
@@ -442,6 +447,18 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
       cachedRect = container.getBoundingClientRect();
     };
 
+    const haptics = createCubeHaptics({
+      reducedMotion: reducedMotionRef.current,
+      initialExpanded: isSplitRef.current || selectedLayerRef.current !== null,
+      onFire: (event) => {
+        container.setAttribute('data-haptics-last', event);
+      },
+    });
+    hapticsRef.current = haptics;
+    container.setAttribute('data-haptics-supported', haptics.supported ? 'true' : 'false');
+    container.setAttribute('data-haptics-platform', haptics.platform);
+    container.setAttribute('data-hovered-piece', 'none');
+
     const updatePausedAttr = (paused: boolean) => {
       container.setAttribute('data-render-paused', paused ? 'true' : 'false');
     };
@@ -455,11 +472,15 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
       container.style.cursor = nextHovered ? (isDragging ? 'grabbing' : 'pointer') : 'default';
     };
 
-    const runRaycast = () => {
+    const runRaycast = (allowHoverHaptic = true) => {
       if (!isPointerInside) {
         focusedPieceIndex = null;
         focusedSlabIndex = null;
+        container.setAttribute('data-hovered-piece', 'none');
         setHoverState(false);
+        if (allowHoverHaptic) {
+          haptics.handlePointerHover(false, null);
+        }
         return;
       }
       raycaster.setFromCamera(_pointerNdc, camera);
@@ -470,11 +491,22 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
         focusedPieceIndex = typeof hitIndex === 'number' ? hitIndex : null;
         focusedSlabIndex =
           hitSlab === 0 || hitSlab === 1 || hitSlab === 2 ? hitSlab : null;
+        container.setAttribute(
+          'data-hovered-piece',
+          focusedPieceIndex !== null ? String(focusedPieceIndex) : 'none',
+        );
         setHoverState(true);
+        if (allowHoverHaptic) {
+          haptics.handlePointerHover(true, focusedPieceIndex);
+        }
       } else {
         focusedPieceIndex = null;
         focusedSlabIndex = null;
+        container.setAttribute('data-hovered-piece', 'none');
         setHoverState(false);
+        if (allowHoverHaptic) {
+          haptics.handlePointerHover(false, null);
+        }
       }
     };
 
@@ -805,7 +837,8 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
     const handlePointerDown = (event: PointerEvent) => {
       if (event.button !== 0) return;
       updatePointerFromClient(event.clientX, event.clientY);
-      runRaycast();
+      // Skip hover haptic on direct press so touch taps do not emit enter + click overlap
+      runRaycast(false);
       if (isCubeHovered) {
         isDragging = true;
         dragDistance = 0;
@@ -820,10 +853,20 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
       isDragging = false;
       container.style.cursor = isCubeHovered ? 'pointer' : 'default';
       if (dragDistance < 7) {
+        const prevExpanded = isSplitRef.current || selectedLayerRef.current !== null;
         if (onSelectLayerRef.current && focusedSlabIndex !== null) {
           const next = selectedLayerRef.current === focusedSlabIndex ? null : focusedSlabIndex;
+          const nextExpanded = next !== null ? true : isSplitRef.current;
+          // Fire transition haptic synchronously inside the user gesture for Android Chrome support;
+          // subsequent React prop effect deduplicates via syncExpandedState.
+          if (nextExpanded !== prevExpanded) {
+            haptics.syncExpandedState(nextExpanded);
+          } else {
+            haptics.handleBlockClick();
+          }
           onSelectLayerRef.current(next);
         } else {
+          haptics.syncExpandedState(!prevExpanded);
           onToggleSplitRef.current();
         }
       }
@@ -834,7 +877,9 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
       isPointerInside = false;
       focusedPieceIndex = null;
       focusedSlabIndex = null;
+      container.setAttribute('data-hovered-piece', 'none');
       setHoverState(false);
+      haptics.handlePointerHover(false, null);
       if (reducedMotionRef.current) requestWake();
     };
 
@@ -898,6 +943,7 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('scroll', refreshCachedRect, { passive: true });
     container.addEventListener('pointerdown', handlePointerDown);
+    container.addEventListener('pointerleave', handlePointerLeave);
     window.addEventListener('pointerup', handlePointerUp);
     document.addEventListener('pointerleave', handlePointerLeave);
     document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -914,12 +960,15 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
       cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       intersectionObserver?.disconnect();
+      haptics.dispose();
+      hapticsRef.current = null;
       requestWakeRef.current = null;
       resetViewRef.current = null;
 
       window.removeEventListener('pointermove', handlePointerMove);
       window.removeEventListener('scroll', refreshCachedRect);
       container.removeEventListener('pointerdown', handlePointerDown);
+      container.removeEventListener('pointerleave', handlePointerLeave);
       window.removeEventListener('pointerup', handlePointerUp);
       document.removeEventListener('pointerleave', handlePointerLeave);
       document.removeEventListener('visibilitychange', handleVisibilityChange);
@@ -961,6 +1010,7 @@ export const CobaltCubeScene = memo(function CobaltCubeScene({
         isSplit={isSplit}
         selectedLayer={selectedLayer}
         onToggleSplit={onToggleSplit}
+        reducedMotion={reducedMotion}
       />
     );
   }
